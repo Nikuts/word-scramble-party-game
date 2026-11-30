@@ -46,7 +46,8 @@ class WebAudioSoundEngine {
     }
 
     async preloadSound(soundId, url) {
-        if (this.buffers.has(soundId) || this.loadingPromises.has(soundId)) {
+        if (this.buffers.has(soundId)) return;
+        if (this.loadingPromises.has(soundId)) {
             return this.loadingPromises.get(soundId);
         }
         const promise = (async () => {
@@ -61,6 +62,10 @@ class WebAudioSoundEngine {
                 }
             } catch (e) {
                 console.warn(`[SoundEngine] Could not decode audio for ${soundId}:`, e);
+            } finally {
+                if (!this.buffers.has(soundId)) {
+                    this.loadingPromises.delete(soundId);
+                }
             }
         })();
         this.loadingPromises.set(soundId, promise);

@@ -86,12 +86,22 @@ A real-time, local multiplayer word game for 3 to 14 players. The game leverages
 - **Smart Word Bank Balance Guard & Guaranteed Punctuation:** Automatically inspects assigned word banks in 1-on-1, 3-way, and 4-way battles and guarantees a minimum baseline of essential grammatical connectors (`and`, `but`, `because`, `with` / `і`, `але`, `бо`, `щоб`) and linkage words, while appending a dedicated **Guaranteed Punctuation Palette** (`.`, `,`, `!`, `?`, `:`, `-`) as standalone tiles at the end of each bank.
 - **Instant Question Re-Roll:** Players can swap out one difficult question per round with a single tap. Spare questions are pre-generated up-front in the background, enabling $<10\text{ms}$ instantaneous swaps without network spinners.
 - **In-Game Live Reactions:** In the lobby and question/battle waiting rooms, players can tap their avatar reaction button to send floating pixel-art avatar bursts onto the Host TV display; during battle voting, reveal, and final results screens, players use 4 chamfered SVG Arcade Reaction buttons (`HYPE`, `LOL`, `POOP`, `KING`) in real time.
-- **Post-Game Awards Ceremony (Superlatives & Accolades):** The final results screen crowns fun data-driven awards (including tied battle winners in length awards) alongside 1st, 2nd, and 3rd place:
+- **Post-Game Awards Ceremony (14 Superlatives & Scrolling Podium Ticker):** The final results screen crowns data-driven match awards (including tied winners) from a **14-accolade pool**, automatically omitting awards whose criteria weren't met:
     - 🎯 **The Ammo Factory:** Player whose authored words earned the most word royalties across battles.
     - 🌈 **The Rainbow Alchemist:** Player who combined words from 3+ distinct players (2+ in 3-player games) the most.
     - 🧹 **The Clean Sweeper:** Player with the most unanimous 100% battle victories.
     - 🪶 **The Minimalist:** Shortest answer that still won a battle.
     - 💬 **The Shakespeare:** Longest winning sentence masterpiece.
+    - 🕵️ **The Ghostwriter:** Player whose words powered the most *battle-winning* answers by other players.
+    - 💘 **Secret Admirer:** Voter who picked the same competitor's anonymous jokes most consistently (`>= 60%`, min 2 votes).
+    - 💔 **Robbed Genius:** Non-winner with the most total votes across the match (min 2 votes).
+    - 🏴‍☠️ **Prompt Pirate:** Player who scavenged the most words straight from battle prompts.
+    - ⚡ **Quickdraw:** Fastest winning battle answer submitted.
+    - ⏰ **Buzzer Beater:** Winning battle answer submitted in the final `5` seconds before expiry.
+    - 🎭 **Crowd Pleaser:** Winner whose battle reveals triggered the most live TV reactions from other players.
+    - 🧱 **The Bricklayer:** Longest elaborate answer (`8+` words) that received `0` votes.
+    - 📈 **Comeback Kid:** Largest surge from the bottom half after Round 2 onto the Top-3 Podium (`4+` players).
+  When more accolades trigger than fit in one row on desktop/TV displays, the podium footer smoothly switches to a **slow horizontal scrolling marquee** (or **auto-paginated pages** with dot controls in **TV Low-Power Mode** / reduced motion).
 - **Adaptive Server Resource & Capacity Safeguards:** Zero-configuration, hardware-agnostic safeguards automatically adapt to any environment (from 512MB free tier containers to multi-core cloud instances):
     - **Dynamic Hardware Autoscaling:** Auto-detects available host memory (`os.totalmem()` / V8 heap limits) and CPU cores (`os.cpus()`) to calculate safe concurrent game thresholds without hardcoded limits.
     - **Real-Time Event Loop Lag Monitoring:** Monitors event loop latency in real time (`perf_hooks.monitorEventLoopDelay`). If CPU saturation or event loop lag exceeds 350ms, temporarily pauses new room creations until lag subsides.
@@ -201,7 +211,7 @@ To add tactical depth and party chaos, players have access to **powerups** and *
 - **Split-Stage Host TV Presentation:**
   - **Grand 3-Tier Olympic Podium (Left Stage):** 1st Place Gold Champion (with bouncing crown flourish), 2nd Place Silver Runner-Up, and 3rd Place Bronze Podium. Pedestal heights scale dynamically proportional to scores via fluid responsive sizing, maintaining the step hierarchy ($1\text{st} > 2\text{nd} > 3\text{rd}$) even if 3rd place finishes with 0 points. For 3-player matches, the podium centers symmetrically across the screen.
   - **Adaptive Leaderboard Roster (Right Stage):** For 4 to 14 players, displays non-podium players (#4 to #14) in compact horizontal rank pills (1-column for 4–6 players, 2-column grid for 7–14 players).
-  - **Special Accolades Showcase (Bottom Stage):** 5 dedicated superlative cards (The Ammo Factory, The Rainbow Alchemist, The Clean Sweeper, The Minimalist, The Shakespeare) centered horizontally across the bottom with zero text truncation or scrollbars across laptops (1366x768) and Smart TVs.
+  - **Special Accolades Showcase (Bottom Stage):** Displays all earned match awards from the 14-accolade pool across the bottom strip — rendering a static balanced row when compact, a slow seamless horizontal marquee when 5+ accolades trigger, or static auto-paginated cards with dot indicators in **TV Low-Power Mode** without clipping Top-3 podium cards.
 - **Mobile Player Results View:**
   - **Personal Hero Card:** Showcases the player's crisp pixel avatar, animated crown for champions, rank pill badge (`👑 1ST PLACE - CHAMPION!`, `🥈 2ND PLACE`, `🥉 3RD PLACE`, `🎮 #4 - PARTICIPANT`), and inline final score with glowing font.
   - **Personal Accolades & GG Banner:** Highlights any awards earned by the player (including shared awards on ties) with centered descriptions.
@@ -304,11 +314,11 @@ This application is fully compatible with Google AI Studio's built-in hosting an
 - **GPU, Page Visibility & Battery Throttling:**
   - **Background Tab Freezing (`src/App.svelte` / `src/app.css`):** Listens to `visibilitychange` (`data-app-hidden="true"`) to automatically pause 60 FPS 3D canvas grid animations and CSS keyframes when the phone is locked or browser tab is hidden.
   - **Emoji Sprite Pool:** Floating reactions are capped at 20 concurrent elements on screen to prevent DOM bloat during party reaction bursts.
-  - **Async Image Decoding & Screen Wake Lock:** Character avatars in `PixelAvatar.svelte` use `loading="eager"` and `decoding="async"` with explicit dimensions (`64x64`) to prevent layout jank, while `App.svelte` acquires `navigator.wakeLock` during active Host Display and Player Game views so devices stay awake during matches.
+  - **Sync Image Decoding & Screen Wake Lock:** Character avatars in `PixelAvatar.svelte` use `loading="eager"` and `decoding="sync"` with explicit dimensions (`64x64`) to prevent layout jank or blank first-frame flashes, while `App.svelte` acquires `navigator.wakeLock` during active Host Display and Player Game views so devices stay awake during matches.
 - **Persistent AI Connection Pooling (`geminiService.js`):** Persistent HTTP Keep-Alive sockets eliminate TCP/TLS handshake latency (~100–250ms saved per prompt) across background round pre-fetches.
 - **Automated Memory Lifecycle & Garbage Collection (`game/manager.js`):** Periodic 30-minute background sweep automatically prunes abandoned rooms older than 2 hours with no active socket connections, releasing memory and timers.
-- **High-Performance Word Bank Engine (`wordBankEngine.js`):** Sub-millisecond in-process generation (<2ms) with resilient Node.js `Worker` thread fallback.
-- **Dynamic Code-Splitting & Reactivity:** Pure HTML5 `<canvas>` battle recap exporter (`battleRecapCanvas.js`), Rollup manual vendor chunking (shrinking initial client JS), and 200ms debounced Phase 1 draft syncs.
+- **High-Performance Word Bank Engine (`wordBankEngine.js`):** Sub-millisecond in-process generation (<2ms) backed by a persistent, reusable `Worker` thread pool (`wordBankWorker.js`) that avoids cold V8 isolate startup.
+- **Dynamic Code-Splitting & Reactivity:** Pure HTML5 `<canvas>` battle recap exporter (`battleRecapCanvas.js`), Rollup manual vendor chunking (shrinking initial client JS), shared voting/reveal `broadcastGameState` projections, and 200ms debounced Phase 1 draft syncs.
 - **Lightweight Timer Tick Broadcasting:** Server phase timers broadcast lightweight countdown ticks (`timer-tick`) across the 1-second interval, avoiding deep game state serialization on non-state-changing seconds.
 - **CSS Paint & Layout Containment:** CSS `contain: layout style;` is applied to active answer dropzones, word bank grids, and arcade panels, isolating browser style calculations and layout reflows.
 
@@ -325,7 +335,7 @@ This application is fully compatible with Google AI Studio's built-in hosting an
 - The game flow is managed by a phase-based state machine on the server. The battle phase is now a loop: `battle_voting` -> `battle_result_reveal`. The server advances an index (`currentVotingBattleIndex`) and transitions between these two phases until all battles are complete, at which point it moves to the next round. This creates the sequential "vote-reveal-next" experience.
 
 ### AI Integration & Resilient Fallback System
-- **Gemini API (`geminiService.js`):** Encapsulates communication with the Google Gemini API using the `@google/genai` SDK, enforcing structured JSON schemas (`responseSchema`), dynamic per-request timeouts (`8000ms–18000ms` scaled by player count), per-model `429` (`10m`) / `503` (`25s`) cooldowns, and custom theme sanitization (`sanitizeThemeForPrompt`).
+- **Gemini API (`geminiService.js`):** Encapsulates communication with the Google Gemini API using the `@google/genai` SDK, enforcing dynamic `minItems`/`maxItems` structured JSON schemas (`responseSchema`), low-latency `thinkingConfig` (`thinkingBudget: 0` by default with automatic fallback for models without thinking controls), in-memory prompt template caching, Round 3 `battlePrompts` section omission, dynamic per-request timeouts (`8000ms–18000ms` scaled by player count), per-model `429` (`10m`) / `503` (`25s`) cooldowns, and custom theme sanitization (`sanitizeThemeForPrompt`).
 - **Multi-Model Fallback Chain:** To protect against temporary API traffic spikes or regional 503 "High Demand" errors, requests automatically cascade across a resilient model fallback chain (`gemini-3.8-flash` → `gemini-3.5-flash-lite` → `gemini-3.1-flash-lite`), cooling down quota-exhausted models cleanly so subsequent requests skip straight to healthy models.
 - **Exponential Backoff & Jitter:** Transient errors (503 Service Unavailable, 429 Resource Exhausted, 500) trigger intelligent backoff retries before switching candidate models.
 - **Language-Dedicated Prompt Architecture (`prompts/en/` & `prompts/ua/`):**

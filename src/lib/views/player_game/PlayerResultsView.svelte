@@ -1,6 +1,7 @@
 <!-- src/lib/views/player_game/PlayerResultsView.svelte -->
 <script>
-    import { t, showBattleHistory, sendMessage, resetToMenu } from '../../../stores.js';
+    import { t, language, showBattleHistory, sendMessage, resetToMenu } from '../../../stores.js';
+    import { ACCOLADE_ORDER, ACCOLADE_ICONS, formatAccoladeStat, stripLeadingEmoji } from '../../accolades.js';
     import PixelAvatar from '../../shared/PixelAvatar.svelte';
     import ArcadeIcon from '../../shared/ArcadeIcon.svelte';
     import SvgReactionButtons from '../../shared/SvgReactionButtons.svelte';
@@ -36,32 +37,36 @@
         return $t.wellPlayed || 'WELL PLAYED! (GG)';
     }
 
-    function formatAwardMetric(key, v, dict) {
-        if (!v) return '';
-        if (key === 'ammoFactory' && v.value > 0) return `+${v.value} ${dict.royaltiesSummary || 'ROYALTIES'}`;
-        if ((key === 'minimalist' || key === 'shakespeare') && v.count > 0) return `${v.count}${dict.wordsShortUnit || 'w'}`;
-        if (v.value > 0) return `${v.value}x`;
-        return '';
-    }
-
-    function getMyBadges(superlatives, playerId, dict) {
-        if (!superlatives) return [];
+    function getMyBadges(superlatives, playerId, dict, lang) {
+        if (!superlatives || !playerId) return [];
         if (Array.isArray(superlatives)) {
             return superlatives
                 .filter(s => (Array.isArray(s?.playerIds) ? s.playerIds.includes(playerId) : s?.playerId === playerId))
                 .map(s => ({
-                    title: s.title || s.title_uk || s.name || '',
+                    icon: s.icon || 'trophy',
+                    title: stripLeadingEmoji(s.title || s.title_uk || s.name || ''),
                     desc: s.description || s.description_uk || s.desc || '',
                     stat: ''
                 }));
         }
-        return Object.entries(superlatives)
-            .filter(([, v]) => (Array.isArray(v?.playerIds) ? v.playerIds.includes(playerId) : v?.playerId === playerId))
-            .map(([k, v]) => ({
-                title: dict[`${k}Title`] || k,
-                desc: dict[`${k}Desc`] || (v?.value ? `+${v.value} pts` : ''),
-                stat: formatAwardMetric(k, v, dict)
-            }));
+        const orderedKeys = [
+            ...ACCOLADE_ORDER.filter(k => k in superlatives),
+            ...Object.keys(superlatives).filter(k => !ACCOLADE_ORDER.includes(k))
+        ];
+        return orderedKeys
+            .filter(k => {
+                const v = superlatives[k];
+                return v && (Array.isArray(v.playerIds) ? v.playerIds.includes(playerId) : v.playerId === playerId);
+            })
+            .map(k => {
+                const v = superlatives[k];
+                return {
+                    icon: ACCOLADE_ICONS[k] || 'trophy',
+                    title: stripLeadingEmoji(dict[`${k}Title`] || k),
+                    desc: dict[`${k}Desc`] || (v?.value ? `+${v.value} pts` : ''),
+                    stat: formatAccoladeStat(k, v, dict, lang, game?.players || [], playerId)
+                };
+            });
     }
 </script>
 
@@ -113,12 +118,13 @@
                 </span>
 
                 {#if game?.superlatives}
-                    {@const myBadges = getMyBadges(game.superlatives, player?.id, $t)}
+                    {@const myBadges = getMyBadges(game.superlatives, player?.id, $t, $language)}
                     {#if myBadges.length > 0}
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                             {#each myBadges as badge}
                                 <div class="p-2 cut-sm bg-amber-950/40 border border-amber-500/50 text-center">
-                                    <div class="flex items-center justify-center gap-1.5 mb-0.5">
+                                    <div class="flex items-center justify-center gap-1.5 mb-0.5 flex-wrap">
+                                        <ArcadeIcon name={badge.icon} className="w-3.5 h-3.5 text-amber-300 flex-shrink-0" />
                                         <span class="font-display text-xs text-amber-300 leading-tight">{badge.title}</span>
                                         {#if badge.stat}
                                             <span class="cut-sm px-1.5 py-0.5 bg-amber-400/20 border border-amber-400/60 font-mono text-[10px] font-bold text-amber-200 leading-none">{badge.stat}</span>
@@ -196,7 +202,12 @@
                 </button>
                 <button
                     type="button"
-                    on:click={resetToMenu}
+                    on:click={() => {
+                        if (game?.id && player?.id) {
+                            sendMessage('leave-game', { gameId: game.id, playerId: player.id });
+                        }
+                        resetToMenu();
+                    }}
                     class="btn-arcade btn-neutral px-4 py-2.5 text-xs sm:text-sm"
                 >
                     <ArcadeIcon name="home" className="w-4 h-4" />

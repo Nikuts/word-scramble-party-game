@@ -113,8 +113,16 @@ export const MOCK_SUPERLATIVES_OBJECT = {
     ammoFactory: { playerId: 'p2', value: 500 },
     rainbowAlchemist: { playerId: 'p1', value: 4 },
     cleanSweeper: { playerId: 'p3', value: 2 },
+    ghostwriter: { playerId: 'p2', playerIds: ['p2', 'p4'], value: 3 },
+    secretAdmirer: { playerId: 'p1', targetPlayerId: 'p5', value: 4, total: 5, rate: 80 },
+    comebackKid: { playerId: 'p3', value: 5, fromRank: 8, toRank: 3 },
+    quickdraw: { playerId: 'p1', value: 9, ms: 9200 },
+    buzzerBeater: { playerId: 'p6', value: 2, ms: 1800 },
+    crowdPleaser: { playerId: 'p2', value: 7 },
+    promptPirate: { playerId: 'p4', value: 6 },
     minimalist: { playerId: 'p4', count: 5 },
-    shakespeare: { playerId: 'p5', count: 14 }
+    shakespeare: { playerId: 'p5', count: 14 },
+    bricklayer: { playerId: 'p6', count: 11 }
 };
 
 export const MOCK_SUPERLATIVES = [

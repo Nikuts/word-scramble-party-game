@@ -57,8 +57,10 @@ describe('Player & Host Disconnect / Reconnect Resiliency', () => {
     function createMockSocket(socketId, joinedRooms = ['RECO']) {
         return {
             id: socketId,
+            data: {},
             rooms: new Set([socketId, ...joinedRooms]),
             join: vi.fn((room) => {}),
+            leave: vi.fn((room) => {}),
             emit: vi.fn()
         };
     }
@@ -177,14 +179,43 @@ describe('Player & Host Disconnect / Reconnect Resiliency', () => {
                 })
             );
         });
+
+        it('rejects host display hijack when hostToken is missing or mismatched and accepts valid hostToken', () => {
+            game.hostToken = 'secret-host-token';
+            handleDisconnect(mockIo, createMockSocket('host-socket-001'));
+
+            const missingTokenSocket = createMockSocket('rogue-1', []);
+            handleJoinAsHostDisplay(mockIo, missingTokenSocket, { gameId: 'RECO' });
+            expect(missingTokenSocket.emit).toHaveBeenCalledWith('reconnect-failed');
+            expect(game.hostDisplaySocketId).toBeNull();
+
+            const wrongTokenSocket = createMockSocket('rogue-2', []);
+            handleJoinAsHostDisplay(mockIo, wrongTokenSocket, { gameId: 'RECO', hostToken: 'wrong-token' });
+            expect(wrongTokenSocket.emit).toHaveBeenCalledWith('reconnect-failed');
+            expect(game.hostDisplaySocketId).toBeNull();
+
+            const validHostSocket = createMockSocket('valid-host', []);
+            handleJoinAsHostDisplay(mockIo, validHostSocket, { gameId: 'RECO', hostToken: 'secret-host-token' });
+            expect(game.hostDisplaySocketId).toBe('valid-host');
+            expect(validHostSocket.emit).toHaveBeenCalledWith(
+                'player-reconnected',
+                expect.objectContaining({
+                    gameState: expect.objectContaining({ id: 'RECO' })
+                })
+            );
+        });
     });
 
     describe('Explicit Player Leave Game', () => {
-        it('removes player immediately and reassigns host if the leaving player was the host', () => {
-            handleLeaveGame(mockIo, createMockSocket('socket-alice'), { gameId: 'RECO', playerId: 'p1' });
+        it('removes player immediately, leaves socket room, clears socket.data, and reassigns host', () => {
+            const aliceSocket = createMockSocket('socket-alice');
+            aliceSocket.data = { gameId: 'RECO', playerId: 'p1' };
+            handleLeaveGame(mockIo, aliceSocket, { gameId: 'RECO', playerId: 'p1' });
 
             expect(game.players.some(p => p.id === 'p1')).toBe(false);
             expect(game.players).toHaveLength(2);
+            expect(aliceSocket.leave).toHaveBeenCalledWith('RECO');
+            expect(aliceSocket.data).toEqual({ gameId: null, playerId: null });
             // Bob (first remaining player) should now be host
             expect(game.players.find(p => p.id === 'p2').isHost).toBe(true);
             // Removed player answers and partial drafts should be cleaned up
@@ -197,6 +228,29 @@ describe('Player & Host Disconnect / Reconnect Resiliency', () => {
             handleLeaveGame(mockIo, createMockSocket('socket-bob'), { gameId: 'RECO', playerId: 'p2' });
             handleLeaveGame(mockIo, createMockSocket('socket-charlie'), { gameId: 'RECO', playerId: 'p3' });
 
+            expect(manager.getGame('RECO')).toBeUndefined();
+        });
+
+        it('preserves finished players on the podium during results phase while promoting the next connected host', () => {
+            game.phase = 'results';
+            const aliceSocket = createMockSocket('socket-alice');
+            aliceSocket.data = { gameId: 'RECO', playerId: 'p1' };
+
+            handleLeaveGame(mockIo, aliceSocket, { gameId: 'RECO', playerId: 'p1' });
+
+            // Alice stays in game.players with socketId = null so podium & battle history stay intact
+            expect(game.players).toHaveLength(3);
+            const alice = game.players.find(p => p.id === 'p1');
+            expect(alice).toBeDefined();
+            expect(alice.socketId).toBeNull();
+            expect(alice.isHost).toBe(false);
+            expect(game.players.find(p => p.id === 'p2').isHost).toBe(true);
+            expect(aliceSocket.leave).toHaveBeenCalledWith('RECO');
+
+            // Remaining players leave -> all-players-left emitted and room cleaned up
+            handleLeaveGame(mockIo, createMockSocket('socket-bob'), { gameId: 'RECO', playerId: 'p2' });
+            handleLeaveGame(mockIo, createMockSocket('socket-charlie'), { gameId: 'RECO', playerId: 'p3' });
+            expect(mockIo.emit).toHaveBeenCalledWith('all-players-left');
             expect(manager.getGame('RECO')).toBeUndefined();
         });
     });

@@ -11,10 +11,27 @@ const primaryModel = process.env.GEMINI_MODEL || "gemini-3.8-flash";
 export const GEMINI_REQUEST_TIMEOUT_MS = 8000;
 const MODEL_COOLDOWN_429_MS = 600_000;
 const MODEL_COOLDOWN_503_MS = 25_000;
+const parsedThinkingBudget = Number(process.env.GEMINI_THINKING_BUDGET);
+const DEFAULT_THINKING_BUDGET = (process.env.GEMINI_THINKING_BUDGET !== undefined && process.env.GEMINI_THINKING_BUDGET !== '' && Number.isFinite(parsedThinkingBudget))
+    ? Math.max(0, parsedThinkingBudget)
+    : 0;
 const modelCooldownUntil = new Map();
+const modelsWithoutThinkingConfig = new Set();
+const promptTemplateCache = new Map();
+
+function shouldIncludeDefaultThinkingConfig(model) {
+    if (modelsWithoutThinkingConfig.has(model)) return false;
+    if (model === 'gemini-3.5-flash-lite') return false;
+    return true;
+}
 
 export function clearModelCooldownsForTest() {
     modelCooldownUntil.clear();
+    modelsWithoutThinkingConfig.clear();
+}
+
+export function clearPromptCacheForTest() {
+    promptTemplateCache.clear();
 }
 
 export function setModelCooldown(model, durationMs, now = Date.now()) {
@@ -141,6 +158,8 @@ export const THEMES_RESPONSE_SCHEMA = {
     properties: {
         themes: {
             type: Type.ARRAY,
+            minItems: '3',
+            maxItems: '3',
             items: { type: Type.STRING }
         }
     },
@@ -169,6 +188,50 @@ export const ROUND_DATA_RESPONSE_SCHEMA = {
     required: ['playerQuestions', 'battlePrompts', 'fallbackWords']
 };
 
+export function buildRoundDataResponseSchema(
+    numQuestionSets,
+    numQuestionsPerPlayer,
+    numBattlePrompts,
+    minFallbackPhrases,
+    maxFallbackPhrases
+) {
+    const setsCount = Math.max(1, Number(numQuestionSets) || 1);
+    const qCount = Math.max(1, Number(numQuestionsPerPlayer) || 1);
+    const battleCount = Math.max(0, Number(numBattlePrompts) || 0);
+    const minFb = Math.max(1, Number(minFallbackPhrases) || 1);
+    const maxFb = Math.max(minFb, Number(maxFallbackPhrases) || minFb);
+
+    return {
+        type: Type.OBJECT,
+        properties: {
+            playerQuestions: {
+                type: Type.ARRAY,
+                minItems: String(setsCount),
+                maxItems: String(setsCount),
+                items: {
+                    type: Type.ARRAY,
+                    minItems: String(qCount),
+                    maxItems: String(qCount),
+                    items: { type: Type.STRING }
+                }
+            },
+            battlePrompts: {
+                type: Type.ARRAY,
+                minItems: String(battleCount),
+                maxItems: String(battleCount),
+                items: { type: Type.STRING }
+            },
+            fallbackWords: {
+                type: Type.ARRAY,
+                minItems: String(minFb),
+                maxItems: String(maxFb),
+                items: { type: Type.STRING }
+            }
+        },
+        required: ['playerQuestions', 'battlePrompts', 'fallbackWords']
+    };
+}
+
 export const FINAL_ROUND_RESPONSE_SCHEMA = {
     type: Type.OBJECT,
     properties: {
@@ -186,6 +249,22 @@ export const FINAL_ROUND_RESPONSE_SCHEMA = {
     },
     required: ['finalPrompts']
 };
+
+export function buildFinalRoundResponseSchema(numPrompts) {
+    const count = Math.max(1, Number(numPrompts) || 1);
+    return {
+        type: Type.OBJECT,
+        properties: {
+            finalPrompts: {
+                type: Type.ARRAY,
+                minItems: String(count),
+                maxItems: String(count),
+                items: FINAL_ROUND_RESPONSE_SCHEMA.properties.finalPrompts.items
+            }
+        },
+        required: ['finalPrompts']
+    };
+}
 
 /**
  * Wraps a user/game theme as quoted data and strips control characters to mitigate prompt injection.
@@ -258,7 +337,7 @@ async function generateContentWithFallback(prompt, customConfig = {}) {
     ]));
 
     const timeoutMs = customConfig.timeoutMs || GEMINI_REQUEST_TIMEOUT_MS;
-    const { timeoutMs: _omitTimeout, ...sdkConfig } = customConfig;
+    const { timeoutMs: _omitTimeout, thinkingConfig: explicitThinkingConfig, ...sdkConfig } = customConfig;
 
     const now = Date.now();
     const activeCandidates = candidateModels.filter(m => (modelCooldownUntil.get(m) || 0) <= now);
@@ -267,10 +346,12 @@ async function generateContentWithFallback(prompt, customConfig = {}) {
     for (let mIndex = 0; mIndex < modelsToTry.length; mIndex++) {
         const candidateModel = modelsToTry[mIndex];
         const maxRetries = 2;
+        let retryingWithoutThinking = false;
 
         for (let attempt = 1; attempt <= maxRetries; attempt++) {
             const controller = new AbortController();
             let timeoutId = null;
+            let sentThinkingConfig = false;
             try {
                 const timeoutPromise = new Promise((_, reject) => {
                     timeoutId = setTimeout(() => {
@@ -279,19 +360,35 @@ async function generateContentWithFallback(prompt, customConfig = {}) {
                     }, timeoutMs);
                 });
 
+                const requestConfig = {
+                    responseMimeType: "application/json",
+                    abortSignal: controller.signal,
+                    ...sdkConfig
+                };
+                if (
+                    explicitThinkingConfig !== null &&
+                    !retryingWithoutThinking &&
+                    !modelsWithoutThinkingConfig.has(candidateModel) &&
+                    (explicitThinkingConfig !== undefined || shouldIncludeDefaultThinkingConfig(candidateModel))
+                ) {
+                    requestConfig.thinkingConfig = explicitThinkingConfig !== undefined
+                        ? explicitThinkingConfig
+                        : { thinkingBudget: DEFAULT_THINKING_BUDGET };
+                    sentThinkingConfig = true;
+                }
+
                 const requestPromise = client.models.generateContent({
                     model: candidateModel,
                     contents: prompt,
-                    config: {
-                        responseMimeType: "application/json",
-                        abortSignal: controller.signal,
-                        ...sdkConfig
-                    },
+                    config: requestConfig,
                 });
 
                 const response = await Promise.race([requestPromise, timeoutPromise]);
 
                 if (response?.text) {
+                    if (retryingWithoutThinking && explicitThinkingConfig === undefined) {
+                        modelsWithoutThinkingConfig.add(candidateModel);
+                    }
                     modelCooldownUntil.delete(candidateModel);
                     return response.text;
                 }
@@ -309,6 +406,15 @@ async function generateContentWithFallback(prompt, customConfig = {}) {
                     setModelCooldown(candidateModel, MODEL_COOLDOWN_429_MS);
                     console.warn(`[Gemini] Quota 429 on '${candidateModel}'; cooling down ${Math.round(MODEL_COOLDOWN_429_MS / 1000)}s and switching model.`);
                     break;
+                }
+
+                const isApiKeyInvalid = /API_KEY_INVALID|API key not valid/i.test(errorMessage);
+                const isInvalidArg400 = !isApiKeyInvalid && (/thinking/i.test(errorMessage) || errorMessage.includes('400') || errorMessage.includes('INVALID_ARGUMENT'));
+                if (!isTransientError && sentThinkingConfig && !retryingWithoutThinking && isInvalidArg400) {
+                    retryingWithoutThinking = true;
+                    console.warn(`[Gemini] Model '${candidateModel}' rejected request with thinkingConfig; retrying once without thinkingConfig.`);
+                    attempt--;
+                    continue;
                 }
 
                 if (isTransientError) {
@@ -349,21 +455,26 @@ async function generateContentWithFallback(prompt, customConfig = {}) {
  */
 export async function getPrompt(promptName, replacements = {}, language = 'en') {
     const lang = (language === 'ua' || language === 'uk' || language === 'Ukrainian') ? 'ua' : 'en';
-    let promptPath = path.join(__dirname, 'prompts', lang, `${promptName}.txt`);
+    const cacheKey = `${lang}:${promptName}`;
+    let template = promptTemplateCache.get(cacheKey);
 
-    try {
-        await fs.access(promptPath);
-    } catch {
-        promptPath = path.join(__dirname, 'prompts', 'en', `${promptName}.txt`);
+    if (template === undefined) {
+        let promptPath = path.join(__dirname, 'prompts', lang, `${promptName}.txt`);
+        try {
+            await fs.access(promptPath);
+        } catch {
+            promptPath = path.join(__dirname, 'prompts', 'en', `${promptName}.txt`);
+        }
+        template = await fs.readFile(promptPath, 'utf-8');
+        promptTemplateCache.set(cacheKey, template);
     }
 
-    let template = await fs.readFile(promptPath, 'utf-8');
-
+    let rendered = template;
     for (const key in replacements) {
         const regex = new RegExp(`\\$\\{${key}\\}`, 'g');
-        template = template.replace(regex, replacements[key]);
+        rendered = rendered.replace(regex, replacements[key]);
     }
-    return template;
+    return rendered;
 }
 
 /**
@@ -478,13 +589,18 @@ export async function generateThemes(is18PlusMode = false, sillyMode = false, av
       return null;
     }
 
-    const [enThemes, uaThemes] = await Promise.all([
+    const [enSettled, uaSettled] = await Promise.allSettled([
       generateForLang('en'),
       generateForLang('ua')
     ]);
+    const enThemes = enSettled.status === 'fulfilled' ? enSettled.value : null;
+    const uaThemes = uaSettled.status === 'fulfilled' ? uaSettled.value : null;
 
-    if (enThemes && uaThemes) {
-      const result = { en: enThemes, uk: uaThemes, ua: uaThemes };
+    if (enThemes || uaThemes) {
+      const result = {
+        ...(enThemes ? { en: enThemes } : {}),
+        ...(uaThemes ? { uk: uaThemes, ua: uaThemes } : {})
+      };
       console.log("Successfully generated themes:", result);
       return result;
     }
@@ -540,15 +656,28 @@ export async function generateRoundData(theme, language, numPlayers, numQuestion
       maxFallbackPhrases
   }, language);
 
+  if (numBattlePrompts === 0) {
+      const compactBattleSection = isUkrainian
+          ? '2. "battlePrompts": Згенеруйте РІВНО 0 унікальних завдань для битв (поверніть []).\n'
+          : '2. "battlePrompts": Generate EXACTLY 0 unique battle prompts (return []).\n';
+      prompt = prompt.replace(/2\. "battlePrompts"[\s\S]*?(?=\r?\n3\. "fallbackWords")/, compactBattleSection);
+  }
+
   if (Array.isArray(avoidPrompts) && avoidPrompts.length > 0) {
       const compactAvoid = avoidPrompts.slice(-30).map(p => String(p).slice(0, 80)).join(' | ');
       prompt += isUkrainian
-          ? `\nНЕ повторюйте та не перефразовуйте ці уже використані запитання/теми битв: ${compactAvoid}`
-          : `\nDo NOT repeat or paraphrase any of these previously used questions/battle prompts: ${compactAvoid}`;
+          ? `\nНЕ повторюйте та не перефразовуйте ці уже використані запитання${numBattlePrompts > 0 ? '/теми битв' : ''}: ${compactAvoid}`
+          : `\nDo NOT repeat or paraphrase any of these previously used ${numBattlePrompts > 0 ? 'questions/battle prompts' : 'questions'}: ${compactAvoid}`;
   }
 
   const rawText = await generateContentWithFallback(prompt, {
-      responseSchema: ROUND_DATA_RESPONSE_SCHEMA,
+      responseSchema: buildRoundDataResponseSchema(
+          numQuestionSetsToGenerate,
+          numQuestionsPerPlayer,
+          numBattlePrompts,
+          minFallbackPhrases,
+          maxFallbackPhrases
+      ),
       systemInstruction: buildSystemInstruction(language),
       temperature: 0.95,
       timeoutMs: computeRoundRequestTimeoutMs(numPlayers)
@@ -613,7 +742,7 @@ export async function generateFinalRoundData(theme, language, numPrompts, is18Pl
   }
 
   const rawText = await generateContentWithFallback(prompt, {
-      responseSchema: FINAL_ROUND_RESPONSE_SCHEMA,
+      responseSchema: buildFinalRoundResponseSchema(numPrompts),
       systemInstruction: buildSystemInstruction(language),
       temperature: 1.0
   });

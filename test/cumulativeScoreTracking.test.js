@@ -154,4 +154,25 @@ describe('Multi-Round Cumulative Score Tracking & Preservation', () => {
         expect(game.players[2].name).toBe('Charlie');
         expect(game.players[2].score).toBe(650);
     });
+
+    it('archives resolved battles from battleSchedule into battleHistory, skips unresolved battles, and clamps currentRound', () => {
+        game.currentRound = 4;
+        game.battleHistory = [{ id: 'b-1-0', winnerId: 'p1', competitors: ['p1', 'p2'], answers: { p1: 'Old win', p2: 'Old lose' }, scoreBreakdown: { p1: { winBonus: 200 } } }];
+        game.battleSchedule = [
+            { id: 'b-2-0', winnerId: 'p2', competitors: ['p2', 'p3'], answers: { p2: 'Mid win', p3: 'Mid lose' }, scoreBreakdown: { p2: { winBonus: 400 } } },
+            { id: 'b-2-1', winnerId: null, competitors: ['p1', 'p3'], answers: {}, scoreBreakdown: null }
+        ];
+
+        const mockIo = {
+            to: () => mockIo,
+            in: () => mockIo,
+            emit: () => {}
+        };
+
+        gameService.endGame(mockIo, game);
+
+        expect(game.currentRound).toBe(3);
+        expect(game.battleSchedule).toEqual([]);
+        expect(game.battleHistory.map(b => b.id)).toEqual(['b-1-0', 'b-2-0']);
+    });
 });

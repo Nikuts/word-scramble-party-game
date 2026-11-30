@@ -9,6 +9,11 @@ export const gameIdSchema = z.object({
     gameId: gameIdSchemaBase
 });
 
+export const joinAsHostDisplaySchema = z.object({
+    gameId: gameIdSchemaBase,
+    hostToken: z.string().min(1).optional()
+});
+
 export const playerAndGameIdSchema = z.object({
     gameId: gameIdSchemaBase,
     playerId: playerIdSchemaBase.optional(),

@@ -235,6 +235,38 @@ function readStoredSession(key) {
     }
 }
 
+function writeStoredSession(key, value) {
+    try {
+        localStorage.setItem(key, JSON.stringify(value));
+    } catch {}
+}
+
+function removeStoredSession(key) {
+    try {
+        localStorage.removeItem(key);
+    } catch {}
+}
+
+function buildHostDisplayReconnectPayload(hostSession) {
+    return {
+        gameId: hostSession.gameId,
+        ...(hostSession.hostToken ? { hostToken: hostSession.hostToken } : {})
+    };
+}
+
+function syncLanguageFromGameState(state) {
+    if (!state?.language) return;
+    const normalizedRoomLang = (state.language === 'ua' || state.language === 'uk') ? 'uk' : 'en';
+    const currentLang = get(language);
+    const normalizedCurrentLang = (currentLang === 'ua' || currentLang === 'uk') ? 'uk' : 'en';
+    if (normalizedRoomLang !== normalizedCurrentLang) {
+        language.set(normalizedRoomLang);
+        try {
+            localStorage.setItem('wordScrambleLang', normalizedRoomLang);
+        } catch (e) {}
+    }
+}
+
 function attemptSilentResume(force = false) {
     if (!socket || typeof window === 'undefined') return;
     const playerSession = readStoredSession('wordScrambleSession');
@@ -254,7 +286,7 @@ function attemptSilentResume(force = false) {
         if (playerSession?.playerId && playerSession?.playerToken && playerSession?.gameId) {
             socket.emit('reconnect-player', playerSession);
         } else if (hostSession?.gameId) {
-            socket.emit('join-as-host-display', { gameId: hostSession.gameId });
+            socket.emit('join-as-host-display', buildHostDisplayReconnectPayload(hostSession));
         }
     }
 }
@@ -320,7 +352,7 @@ export function initializeSocket() {
                 isReconnecting.set(true);
             }
             error.set({ ...initialErrorState });
-            socket.emit('join-as-host-display', { gameId: hostSession.gameId });
+            socket.emit('join-as-host-display', buildHostDisplayReconnectPayload(hostSession));
         } else {
              isLoading.set(false);
              isReconnecting.set(false);
@@ -356,7 +388,7 @@ export function initializeSocket() {
                  return;
             }
             if (playerInGame) {
-                updatedPlayer.isHost = playerInGame.isHost;
+                updatedPlayer = { ...updatedPlayer, isHost: playerInGame.isHost };
             }
         }
         
@@ -400,17 +432,7 @@ export function initializeSocket() {
         syncHostDisplayMusic(newGameState);
 
         // Synchronize client UI language with the room's language
-        if (newGameState.language) {
-            const normalizedRoomLang = (newGameState.language === 'ua' || newGameState.language === 'uk') ? 'uk' : 'en';
-            const currentLang = get(language);
-            const normalizedCurrentLang = (currentLang === 'ua' || currentLang === 'uk') ? 'uk' : 'en';
-            if (normalizedRoomLang !== normalizedCurrentLang) {
-                language.set(normalizedRoomLang);
-                try {
-                    localStorage.setItem('wordScrambleLang', normalizedRoomLang);
-                } catch (e) {}
-            }
-        }
+        syncLanguageFromGameState(newGameState);
 
         // If the player is viewing instructions and the host starts the game,
         // automatically close the instructions and show the game.
@@ -428,7 +450,7 @@ export function initializeSocket() {
 
     socket.on('timer-tick', ({ phaseTimer: remaining, phase }) => {
         gameState.update(g => {
-            if (!g || g.phase !== phase) return g;
+            if (!g || g.phase !== phase || g.phaseTimer === remaining) return g;
             return { ...g, phaseTimer: remaining };
         });
 
@@ -436,9 +458,10 @@ export function initializeSocket() {
         handleCountdownTick(phase, remaining, currentGameState?.soundsOnHostOnly);
     });
     
-    socket.on('game-created', ({ gameId }) => {
-        const hostSession = { gameId };
-        localStorage.setItem('wordScrambleHostSession', JSON.stringify(hostSession));
+    socket.on('game-created', ({ gameId, hostToken }) => {
+        removeStoredSession('wordScrambleSession');
+        const hostSession = { gameId, ...(hostToken ? { hostToken } : {}) };
+        writeStoredSession('wordScrambleHostSession', hostSession);
         
         isLoading.set(false);
         error.set({ ...initialErrorState });
@@ -455,8 +478,9 @@ export function initializeSocket() {
     });
 
     socket.on('player-joined', ({ playerId, playerToken, gameId, isHost, initialGameState }) => {
+        removeStoredSession('wordScrambleHostSession');
         const session = { playerId, playerToken, gameId };
-        localStorage.setItem('wordScrambleSession', JSON.stringify(session));
+        writeStoredSession('wordScrambleSession', session);
         hasConfirmedAvatar.set(false);
         isLoading.set(false);
         view.set('playerGame');
@@ -465,13 +489,14 @@ export function initializeSocket() {
             musicMuted.set(initialGameState.musicMuted);
         }
         gameState.set(initialGameState);
+        syncLanguageFromGameState(initialGameState);
         error.set({ ...initialErrorState });
         joinForm.set({ gameId: '', playerName: '', avatar: '' }); // Reset form
     });
 
     socket.on('player-reconnected', ({ gameState: newGameState, partialAnswers: serverPartialAnswers }) => {
-        const playerSession = JSON.parse(localStorage.getItem('wordScrambleSession'));
-        const hostSession = JSON.parse(localStorage.getItem('wordScrambleHostSession'));
+        const playerSession = readStoredSession('wordScrambleSession');
+        const hostSession = readStoredSession('wordScrambleHostSession');
         
         const _isHostDisplay = !playerSession && !!hostSession;
         const newView = _isHostDisplay ? 'hostDisplay' : 'playerGame';
@@ -502,6 +527,7 @@ export function initializeSocket() {
         }
         view.set(newView);
         gameState.set(newGameState);
+        syncLanguageFromGameState(newGameState);
         currentPlayer.set(newCurrentPlayer);
         partialAnswers = serverPartialAnswers || {};
         if (_isHostDisplay) {
@@ -517,10 +543,10 @@ export function initializeSocket() {
 
     socket.on('reconnect-failed', () => {
         console.log('Reconnect failed by server.');
-        const wasPlayerAttempt = !!localStorage.getItem('wordScrambleSession');
+        const wasPlayerAttempt = !!readStoredSession('wordScrambleSession');
 
-        localStorage.removeItem('wordScrambleSession');
-        localStorage.removeItem('wordScrambleHostSession');
+        removeStoredSession('wordScrambleSession');
+        removeStoredSession('wordScrambleHostSession');
         
         isLoading.set(false);
         isReconnecting.set(false);
@@ -619,8 +645,8 @@ export function initializeSocket() {
 }
 
 export function reconnectSocket() {
-    const playerSession = JSON.parse(localStorage.getItem('wordScrambleSession'));
-    const hostSession = JSON.parse(localStorage.getItem('wordScrambleHostSession'));
+    const playerSession = readStoredSession('wordScrambleSession');
+    const hostSession = readStoredSession('wordScrambleHostSession');
 
     if (!socket) {
         initializeSocket();
@@ -642,7 +668,7 @@ export function reconnectSocket() {
             console.log("Resending join-as-host-display payload...");
             isLoading.set(true);
             error.set({ ...initialErrorState });
-            socket.emit('join-as-host-display', { gameId: hostSession.gameId });
+            socket.emit('join-as-host-display', buildHostDisplayReconnectPayload(hostSession));
         }
     }
 }
@@ -665,25 +691,30 @@ export function setLanguage(lang) {
 }
 
 export function sendMessage(event, payload) {
-    if (payload && payload.loading) {
-        isLoading.set(true);
-        error.set({ ...initialErrorState });
-        delete payload.loading;
+    let outgoingPayload = payload;
+    if (payload && typeof payload === 'object' && 'loading' in payload) {
+        if (payload.loading) {
+            isLoading.set(true);
+            error.set({ ...initialErrorState });
+        }
+        const { loading: _ignoredLoading, ...rest } = payload;
+        outgoingPayload = rest;
     }
     // Clear non-fatal errors when a new action is taken
     const currentError = get(error);
     if (currentError.message && !currentError.fatal) {
          error.set({ ...initialErrorState });
     }
-    if (socket && !socket.connected) {
+    if (!socket) return;
+    if (!socket.connected) {
         socket.connect();
     }
-    socket.emit(event, payload);
+    socket.emit(event, outgoingPayload);
 }
 
 export function resetToMenu() {
-     localStorage.removeItem('wordScrambleSession');
-     localStorage.removeItem('wordScrambleHostSession');
+     removeStoredSession('wordScrambleSession');
+     removeStoredSession('wordScrambleHostSession');
      flyingEmojis.set([]);
      view.set('mainMenu');
      gameState.set(null);

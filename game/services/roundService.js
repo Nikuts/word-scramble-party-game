@@ -45,13 +45,14 @@ export function prefetchNextRoundData(game) {
     const expectedTheme = game.theme;
 
     console.log(`[Game ${game.id}] 🚀 Background prefetching data for Round ${nextRoundIndex}...`);
-    const recentAvoidPrompts = [
-        ...(game.usedQuestions || []).slice(-15),
-        ...(game.usedBattlePrompts || []).slice(-12),
-        ...(game.preGeneratedBattlePrompts || []).slice(-12)
-    ];
-
     const isNextFinalRound = nextRoundIndex === QUESTIONS_PER_ROUND.length;
+    const recentAvoidPrompts = isNextFinalRound
+        ? [...(game.usedQuestions || []).slice(-15)]
+        : [
+            ...(game.usedQuestions || []).slice(-15),
+            ...(game.usedBattlePrompts || []).slice(-12),
+            ...(game.preGeneratedBattlePrompts || []).slice(-12)
+        ];
     const roundPromise = (async () => {
         try {
             const data = await generateRoundData(
@@ -125,6 +126,13 @@ export async function startNextRound(io, game) {
     
     // Archive previous round answers and battles
     if (game.currentRound > 0) {
+        if (game.currentRound === 2 && Array.isArray(game.players)) {
+            game.round2Ranks = {};
+            game.players.forEach(p => {
+                const score = p.score || 0;
+                game.round2Ranks[p.id] = game.players.filter(o => (o.score || 0) > score).length + 1;
+            });
+        }
         if (game.playerAnswers) {
             for (const playerId in game.playerAnswers) {
                 game.playerAnswers[playerId].questions?.forEach(q => {
@@ -191,11 +199,13 @@ export async function startNextRound(io, game) {
             roundData = { ...fallbackData };
             if (!finalTheme) finalTheme = fallbackData.theme;
         } else {
-            const recentAvoidPrompts = [
-                ...(game.usedQuestions || []).slice(-12),
-                ...(game.usedBattlePrompts || []).slice(-10)
-            ];
             const isCurrentFinalRound = game.currentRound === QUESTIONS_PER_ROUND.length;
+            const recentAvoidPrompts = isCurrentFinalRound
+                ? [...(game.usedQuestions || []).slice(-15)]
+                : [
+                    ...(game.usedQuestions || []).slice(-12),
+                    ...(game.usedBattlePrompts || []).slice(-10)
+                ];
             // generateRoundData already traverses candidate models & backoff internally
             try {
                 const data = await generateRoundData(

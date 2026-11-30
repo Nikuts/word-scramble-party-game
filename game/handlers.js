@@ -47,7 +47,7 @@ export function registerEventHandlers(io, socket) {
     socket.on('join-game', withValidation(schemas.joinGameSchema, handleJoinGame.bind(socket)));
     socket.on('disconnect', () => handleDisconnect(io, socket));
     socket.on('reconnect-player', withValidation(schemas.reconnectPlayerSchema, handleReconnectPlayer.bind(socket)));
-    socket.on('join-as-host-display', withValidation(schemas.gameIdSchema, handleJoinAsHostDisplay.bind(socket)));
+    socket.on('join-as-host-display', withValidation(schemas.joinAsHostDisplaySchema, handleJoinAsHostDisplay.bind(socket)));
     
     // Lobby and game setup
     socket.on('change-avatar', withValidation(schemas.changeAvatarSchema, handleChangeAvatar.bind(socket)));

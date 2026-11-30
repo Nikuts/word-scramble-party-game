@@ -291,11 +291,73 @@
             p3: { questions: [{ answer: '' }, { answer: '' }, { answer: '' }], rerollsLeft: 1 },
             p4: { questions: [{ answer: 'a' }, { answer: 'b' }, { answer: 'c' }], rerollsLeft: 1 },
             p5: { questions: [{ answer: 'a' }, { answer: '' }, { answer: '' }], rerollsLeft: 1 },
-            p6: { questions: [{ answer: '' }, { answer: '' }, { answer: '' }], rerollsLeft: 1 }
+            p6: { questions: [{ answer: '' }, { answer: '' }, { answer: '' }], rerollsLeft: 1 },
+            p7: { questions: [{ answer: 'a' }, { answer: 'b' }, { answer: '' }], rerollsLeft: 1 },
+            p8: { questions: [{ answer: 'a' }, { answer: 'b' }, { answer: 'c' }], rerollsLeft: 1 },
+            p9: { questions: [{ answer: '' }, { answer: '' }, { answer: '' }], rerollsLeft: 1 },
+            p10: { questions: [{ answer: 'a' }, { answer: 'b' }, { answer: 'c' }], rerollsLeft: 1 },
+            p11: { questions: [{ answer: 'a' }, { answer: '' }, { answer: '' }], rerollsLeft: 1 },
+            p12: { questions: [{ answer: 'a' }, { answer: 'b' }, { answer: 'c' }], rerollsLeft: 1 },
+            p13: { questions: [{ answer: 'a' }, { answer: 'b' }, { answer: '' }], rerollsLeft: 1 },
+            p14: { questions: [{ answer: 'a' }, { answer: 'b' }, { answer: 'c' }], rerollsLeft: 1 }
         };
         if (activeScreen === 'player_question') {
             playerAnswers[activePlayer.id] = { questions: mockQuestions, rerollsLeft: 1 };
         }
+
+        const topSorted = [...selectedPlayers].sort((a, b) => (b.score || 0) - (a.score || 0));
+        const champId = topSorted[0]?.id || 'p1';
+        const secondId = topSorted[1]?.id || 'p2';
+        const thirdId = topSorted[2]?.id || 'p3';
+        const isResultsMock = activeScreen === 'host_podium' || activeScreen === 'player_results';
+        const mockBattleHistory = isResultsMock
+            ? [
+                {
+                    ...currentBattle,
+                    id: 'b-1-0',
+                    competitors: [champId, secondId],
+                    winnerId: champId,
+                    answers: {
+                        [champId]: isUkrainian ? 'лазерна картопля кричить у подушку' : 'never microwave haunted cheese at 3 AM',
+                        [secondId]: isUkrainian ? 'пухнастий борсук викрав піцу' : 'screaming fluffy badger disco champion'
+                    },
+                    pointsAwarded: { [champId]: 1250, [secondId]: 350 }
+                },
+                {
+                    id: 'b-2-0',
+                    prompt: currentBattle.prompt,
+                    competitors: [champId, thirdId],
+                    winnerId: champId,
+                    answers: {
+                        [champId]: isUkrainian ? 'турбо качки захопили всесвіт' : 'unleash turbo ducks across the universe',
+                        [thirdId]: isUkrainian ? 'супер кіт грає на баяні' : 'angry toaster demands overtime pay'
+                    },
+                    pointsAwarded: { [champId]: 950, [thirdId]: 250 }
+                },
+                {
+                    id: 'b-2-1',
+                    prompt: currentBattle.prompt,
+                    competitors: [secondId, thirdId],
+                    winnerId: secondId,
+                    answers: {
+                        [secondId]: isUkrainian ? 'єнот очолив місцевий супермаркет' : 'raccoon promoted to store manager',
+                        [thirdId]: isUkrainian ? 'картопля мовчки дивиться в душу' : 'silence from the laundry basket'
+                    },
+                    pointsAwarded: { [secondId]: 1050, [thirdId]: 200 }
+                },
+                {
+                    id: 'b-3-0',
+                    prompt: currentBattle.prompt,
+                    competitors: [champId, thirdId],
+                    winnerId: thirdId,
+                    answers: {
+                        [thirdId]: isUkrainian ? 'таємний орден ледачих котів' : 'secret guild of disco turtles',
+                        [champId]: isUkrainian ? 'банан забув пароль від банку' : 'banana forgot the wifi password'
+                    },
+                    pointsAwarded: { [thirdId]: 1100, [champId]: 300 }
+                }
+            ]
+            : [currentBattle];
 
         gameState.set(createMockGameState({
             phase,
@@ -306,8 +368,8 @@
             isGeneratingThemes,
             ...(isGeneratingThemes ? { preGeneratedThemes: { en: [], uk: [] } } : {}),
             currentRound: activeScreen.includes('movie') || activeScreen.includes('podium') ? 3 : 1,
-            battleSchedule: [currentBattle],
-            battleHistory: [currentBattle],
+            battleSchedule: isResultsMock ? [] : [currentBattle],
+            battleHistory: mockBattleHistory,
             currentVotingBattleIndex: 0,
             currentBattleIndex: 0,
             activeBattle: currentBattle,
@@ -450,7 +512,7 @@
     }
 </script>
 
-<div class="h-[100dvh] max-h-[100dvh] w-full flex flex-col items-center justify-center {viewport === 'full' || hideToolbar ? 'p-0' : 'p-2'} relative overflow-hidden font-sans">
+<div class="h-screen-safe max-h-screen-safe w-full flex flex-col items-center justify-center {viewport === 'full' || hideToolbar ? 'p-0' : 'p-2'} relative overflow-hidden font-sans">
     <!-- Active Viewport Frame -->
     <div class="transition-all duration-300 relative z-10 w-full h-full flex justify-center items-center">
         {#if useIframe}
@@ -477,8 +539,8 @@
                 {/if}
             </div>
         {:else}
-            <!-- Direct Full Screen / Playwright Unframed Render -->
-            <div class="w-full h-full max-h-screen flex flex-col overflow-hidden">
+            <!-- Direct Full Screen / Playwright Unframed Render (1:1 parity with App.svelte) -->
+            <div class="w-full h-full flex-1 flex flex-col min-h-0 overflow-hidden">
                 {#if activeScreen === 'host_lobby'}
                     <HostLobby />
                 {:else if activeScreen.startsWith('host_')}

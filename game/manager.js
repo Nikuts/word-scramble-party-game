@@ -210,3 +210,11 @@ export const stopGarbageCollector = () => {
         gcInterval = null;
     }
 };
+
+export const stopEventLoopMonitor = () => {
+    if (eventLoopMonitor && typeof eventLoopMonitor.disable === 'function') {
+        try {
+            eventLoopMonitor.disable();
+        } catch {}
+    }
+};

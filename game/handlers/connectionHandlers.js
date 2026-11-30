@@ -139,16 +139,31 @@ export function handleDisconnect(io, socket) {
             if (currentGame) {
                 const pIndex = currentGame.players.findIndex(p => p.id === player.id);
                 if (pIndex > -1 && !currentGame.players[pIndex].socketId) {
+                    const targetPlayer = currentGame.players[pIndex];
+                    if (currentGame.playerReconnectionTimers?.[targetPlayer.id]) {
+                        clearTimeout(currentGame.playerReconnectionTimers[targetPlayer.id]);
+                        delete currentGame.playerReconnectionTimers[targetPlayer.id];
+                    }
+                    if (currentGame.playerAwayTimers?.[targetPlayer.id]) {
+                        clearTimeout(currentGame.playerAwayTimers[targetPlayer.id]);
+                        delete currentGame.playerAwayTimers[targetPlayer.id];
+                    }
+
+                    if (currentGame.phase === 'results') {
+                        targetPlayer.isAway = false;
+                        const anyConnected = currentGame.players.some(p => Boolean(p.socketId));
+                        if (!anyConnected && !currentGame.hostDisplaySocketId) {
+                            console.log(`[Game ${gameId}] Results room is now empty and will be deleted.`);
+                            manager.deleteGame(gameId);
+                        } else {
+                            helpers.assignHostPlayer(currentGame);
+                            helpers.broadcastGameState(io, gameId);
+                        }
+                        return;
+                    }
+
                     console.log(`[Game ${gameId}] Player ${player.name} timed out. Removing from game.`);
                     const [removedPlayer] = currentGame.players.splice(pIndex, 1);
-                    if (currentGame.playerReconnectionTimers?.[removedPlayer.id]) {
-                        clearTimeout(currentGame.playerReconnectionTimers[removedPlayer.id]);
-                        delete currentGame.playerReconnectionTimers[removedPlayer.id];
-                    }
-                    if (currentGame.playerAwayTimers?.[removedPlayer.id]) {
-                        clearTimeout(currentGame.playerAwayTimers[removedPlayer.id]);
-                        delete currentGame.playerAwayTimers[removedPlayer.id];
-                    }
                     
                     if (currentGame.players.length === 0 && !currentGame.hostDisplaySocketId) {
                         console.log(`[Game ${gameId}] Game is now empty and will be deleted.`);
@@ -225,9 +240,9 @@ export function handleReconnectPlayer(io, socket, { gameId, playerId, playerToke
     }
 }
 
-export function handleJoinAsHostDisplay(io, socket, { gameId }) {
+export function handleJoinAsHostDisplay(io, socket, { gameId, hostToken }) {
     const game = manager.getGame(gameId);
-    if (game) {
+    if (game && (!game.hostToken || hostToken === game.hostToken)) {
         socket.join(gameId);
         helpers.bindSocketToGame(socket, gameId, { isHostDisplay: true });
         game.hostDisplaySocketId = socket.id;
@@ -247,15 +262,41 @@ export function handleLeaveGame(io, socket, { gameId, playerId }) {
 
     const playerIndex = game.players.findIndex(p => p.id === player.id);
     if (playerIndex > -1) {
+        socket.leave?.(gameId);
+        if (socket.data?.gameId === gameId && socket.data?.playerId === player.id) {
+            socket.data.gameId = null;
+            socket.data.playerId = null;
+        }
+        if (game.playerReconnectionTimers?.[player.id]) {
+            clearTimeout(game.playerReconnectionTimers[player.id]);
+            delete game.playerReconnectionTimers[player.id];
+        }
+        if (game.playerAwayTimers?.[player.id]) {
+            clearTimeout(game.playerAwayTimers[player.id]);
+            delete game.playerAwayTimers[player.id];
+        }
+        if (player.isHost && game.hostReassignmentTimerId) {
+            clearTimeout(game.hostReassignmentTimerId);
+            game.hostReassignmentTimerId = null;
+        }
+
+        if (game.phase === 'results') {
+            player.socketId = null;
+            player.isAway = false;
+            const hasConnectedPlayers = game.players.some(p => Boolean(p.socketId));
+            if (!hasConnectedPlayers) {
+                if (game.hostDisplaySocketId) {
+                    io.to(game.hostDisplaySocketId).emit('all-players-left');
+                }
+                manager.deleteGame(gameId);
+                return;
+            }
+            helpers.assignHostPlayer(game);
+            helpers.broadcastGameState(io, gameId);
+            return;
+        }
+
         const removedPlayer = game.players.splice(playerIndex, 1)[0];
-        if (game.playerReconnectionTimers?.[removedPlayer.id]) {
-            clearTimeout(game.playerReconnectionTimers[removedPlayer.id]);
-            delete game.playerReconnectionTimers[removedPlayer.id];
-        }
-        if (game.playerAwayTimers?.[removedPlayer.id]) {
-            clearTimeout(game.playerAwayTimers[removedPlayer.id]);
-            delete game.playerAwayTimers[removedPlayer.id];
-        }
         if (game.players.length === 0) {
             if (game.hostDisplaySocketId) {
                 io.to(game.hostDisplaySocketId).emit('all-players-left');

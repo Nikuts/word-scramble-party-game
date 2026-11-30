@@ -11,7 +11,8 @@ import fs from 'fs';
 import { initAiClient } from './geminiService.js';
 import { registerEventHandlers } from './game/handlers.js';
 import { getLocalIpAddress } from './game/helpers.js';
-import { startGarbageCollector } from './game/manager.js';
+import { startGarbageCollector, stopGarbageCollector, stopEventLoopMonitor } from './game/manager.js';
+import { terminateWordBankWorker } from './game/services/battleService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -93,6 +94,9 @@ server.listen(PORT, () => {
 
 async function handleShutdown() {
     setTimeout(() => process.exit(0), 250).unref();
+    try { stopGarbageCollector(); } catch {}
+    try { stopEventLoopMonitor(); } catch {}
+    try { terminateWordBankWorker(); } catch {}
     try { io?.close?.(); } catch {}
     try { await viteDevServer?.close?.(); } catch {}
     try { server.closeAllConnections?.(); } catch {}

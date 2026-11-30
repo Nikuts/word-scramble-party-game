@@ -718,4 +718,46 @@ body[data-tv-mode="true"] .arcade-toast-item {
   .arcade-toast-item {
     transition: none;
   }
+  .accolades-marquee-track {
+    animation: none !important;
+    will-change: auto;
+  }
+}
+
+/* Host Podium Horizontal Scrolling Accolades Marquee */
+@keyframes accolades-marquee-scroll {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+.accolades-marquee-viewport {
+  width: 100%;
+  overflow: hidden;
+  position: relative;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 3%, #000 97%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, #000 3%, #000 97%, transparent 100%);
+}
+.accolades-marquee-track {
+  display: flex;
+  width: max-content;
+  will-change: transform;
+  animation: accolades-marquee-scroll var(--marquee-duration, 40s) linear infinite;
+}
+.accolades-marquee-group {
+  display: flex;
+  align-items: stretch;
+  gap: 0.625rem;
+  padding-right: 0.625rem;
+  flex-shrink: 0;
+}
+.accolades-marquee-viewport:hover .accolades-marquee-track,
+.accolades-marquee-viewport:focus-within .accolades-marquee-track {
+  animation-play-state: paused;
+}
+body[data-tv-mode="true"] .accolades-marquee-track {
+  animation: none !important;
+  will-change: auto;
 }

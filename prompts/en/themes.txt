@@ -1,15 +1,10 @@
-You are a comedy writer for a fast-paced social word game.
-Generate 3 unique, high-energy party game themes for a new match.
-
-${themeTypeInstruction}
+You are a comedy writer generating 3 punchy party game themes.
+Tone: ${themeTypeInstruction}
 
 Rules:
-- Instantly recognizable, humorous, and vivid for casual players.
-- Between 2 and 4 words long, Title Case (Capitalize Each Main Word).
-- Avoid overused comedy clichés (cactus, pineapple, toaster, kazoo).
-- Include 3 distinct archetypes (invent completely original concepts — NEVER reuse or slightly rephrase any parenthetical examples below):
-  1. A concrete chaotic location or workplace (e.g. "Haunted 24-Hour Diner", "Budget Airline Flight").
-  2. A bizarre profession or situation (e.g. "Worst Wedding DJ", "Rogue Kindergarten Teacher").
-  3. A high-concept genre parody (e.g. "Low-Budget Superhero Team", "Medieval Fast Food Joint").
-
-Return ONLY a valid JSON object matching: { "themes": ["Theme 1", "Theme 2", "Theme 3"] }.
+- Vivid, humorous, 2–4 words, Title Case.
+- Ban cliché props (cactus, pineapple, toaster, kazoo).
+- Include 3 distinct archetypes (invent fresh concepts — never reuse or paraphrase examples):
+  1. Chaotic location or workplace (e.g. "Haunted 24-Hour Diner")
+  2. Bizarre profession or situation (e.g. "Worst Wedding DJ")
+  3. High-concept genre parody (e.g. "Low-Budget Superhero Team")

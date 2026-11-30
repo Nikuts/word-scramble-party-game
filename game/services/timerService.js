@@ -124,8 +124,12 @@ export function startPhaseTimer(io, game, phase, duration, nextStateFn, { preser
     if (!preserveInitialDuration || !isSamePhase || !game.phaseInitialDuration) {
         game.phaseInitialDuration = duration;
     }
+    if (!preserveInitialDuration || !isSamePhase || !game.phaseStartTime) {
+        game.phaseStartTime = Date.now();
+    }
     game.phaseOnExpire = resolvedOnExpire;
     game.phaseEndTime = Date.now() + (duration * 1000);
+    game.pausedAt = null;
     game.pausedRemainingMs = null;
     game.isPaused = false;
 
@@ -181,7 +185,9 @@ export function startPhaseTimer(io, game, phase, duration, nextStateFn, { preser
 export function pauseTimer(game) {
     if (!game || !game.phaseTimerId || game.isPaused) return;
     
-    game.pausedRemainingMs = game.phaseEndTime ? Math.max(0, game.phaseEndTime - Date.now()) : 0;
+    const now = Date.now();
+    game.pausedAt = now;
+    game.pausedRemainingMs = game.phaseEndTime ? Math.max(0, game.phaseEndTime - now) : 0;
     clearPhaseTimer(game);
     game.isPaused = true;
     console.log(`[Game ${game.id}] Timer paused.`);
@@ -196,6 +202,10 @@ export function resumeTimer(io, game) {
         return;
     }
     
+    if (typeof game.pausedAt === 'number' && typeof game.phaseStartTime === 'number') {
+        game.phaseStartTime += Math.max(0, Date.now() - game.pausedAt);
+    }
+    game.pausedAt = null;
     const remainingMs = (typeof game.pausedRemainingMs === 'number')
         ? game.pausedRemainingMs
         : Math.max(0, (game.phaseEndTime || Date.now()) - Date.now());

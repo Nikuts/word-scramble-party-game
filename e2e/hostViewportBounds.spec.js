@@ -389,4 +389,66 @@ test.describe('Host Screen Viewport Bounds & Tablet/Mobile Usability Audit', () 
         await expect(page.locator('button:has-text("Create & Host Display")')).toBeVisible({ timeout: 10000 });
         expect(nativeDialogFired).toBe(false);
     });
+
+    test('HostPodium accolades strip scrolls horizontally via marquee in normal mode and paginates in TV Mode without overflow', async ({ page }) => {
+        // 1. Marquee mode on 1228x691 (EN & UA), 1536x864 (15-16" laptop 125% DPI), and 1920x1080
+        for (const cfg of [
+            { vp: { width: 1228, height: 691 }, lang: 'en', shot: 'qa_podium_marquee_en_691.png' },
+            { vp: { width: 1228, height: 691 }, lang: 'ua', shot: 'qa_podium_marquee_ua_691.png' },
+            { vp: { width: 1536, height: 864 }, lang: 'en', shot: 'qa_podium_laptop_1536.png' },
+            { vp: { width: 1920, height: 1080 }, lang: 'en', shot: 'qa_podium_marquee_tv_1080.png' },
+        ]) {
+            await page.setViewportSize(cfg.vp);
+            await page.goto(`/?debug=host_podium&players=14&lang=${cfg.lang}&viewport=full&hideToolbar=1`);
+            const marquee = page.locator('[data-testid="accolades-marquee"]');
+            await expect(marquee).toBeVisible({ timeout: 5000 });
+
+            const metrics = await page.evaluate(() => {
+                const standingsHeading = Array.from(document.querySelectorAll('span')).find((el) =>
+                    el.textContent?.includes('FULL STANDINGS') || el.textContent?.includes('ПОВНИЙ РЕЙТИНГ')
+                );
+                const standingsPanel = standingsHeading?.closest('section');
+                const grid = standingsPanel?.querySelector('.grid');
+                const rows = grid ? Array.from(grid.children) : [];
+                const panelRect = standingsPanel?.getBoundingClientRect();
+                const lastRowRect = rows.length ? rows[rows.length - 1].getBoundingClientRect() : null;
+                return {
+                    overflowX: document.documentElement.scrollWidth - window.innerWidth,
+                    overflowY: document.documentElement.scrollHeight - window.innerHeight,
+                    standingsFillRatio: (panelRect && lastRowRect)
+                        ? (lastRowRect.bottom - panelRect.top) / panelRect.height
+                        : 1,
+                };
+            });
+            expect(metrics.overflowX).toBeLessThanOrEqual(2);
+            expect(metrics.overflowY).toBeLessThanOrEqual(2);
+            expect(metrics.standingsFillRatio, `Full Standings rows should fill panel height on ${cfg.vp.width}x${cfg.vp.height}`).toBeGreaterThanOrEqual(0.82);
+
+            await page.screenshot({ path: path.join(ARTIFACT_DIR, cfg.shot), fullPage: false });
+        }
+
+        // 2. TV Mode switches accolades strip to static paginated cards with dot controls
+        await page.setViewportSize({ width: 1228, height: 691 });
+        await page.goto('/?debug=host_podium&players=14&lang=en&tvMode=1&viewport=full&hideToolbar=1');
+        const paginated = page.locator('[data-testid="accolades-paginated"]');
+        await expect(paginated).toBeVisible({ timeout: 5000 });
+        await expect(page.locator('[data-testid="accolades-marquee"]')).toHaveCount(0);
+
+        const dots = page.locator('[data-testid="accolades-page-dot"]');
+        const dotCount = await dots.count();
+        expect(dotCount).toBeGreaterThanOrEqual(2);
+        await expect(dots.first()).toHaveAttribute('aria-current', 'true');
+
+        await dots.nth(1).click();
+        await expect(dots.nth(1)).toHaveAttribute('aria-current', 'true');
+
+        const tvMetrics = await page.evaluate(() => ({
+            overflowX: document.documentElement.scrollWidth - window.innerWidth,
+            overflowY: document.documentElement.scrollHeight - window.innerHeight,
+        }));
+        expect(tvMetrics.overflowX).toBeLessThanOrEqual(2);
+        expect(tvMetrics.overflowY).toBeLessThanOrEqual(2);
+
+        await page.screenshot({ path: path.join(ARTIFACT_DIR, 'qa_podium_tvmode_pages_691.png'), fullPage: false });
+    });
 });

@@ -68,61 +68,113 @@ export async function generateWordBanks(game) {
     }
 }
 
+let warmWordBankWorker = null;
+let nextWorkerRequestId = 1;
+const pendingWorkerRequests = new Map();
+
+function resetWarmWorkerWithError(error) {
+    const worker = warmWordBankWorker;
+    warmWordBankWorker = null;
+    for (const [reqId, entry] of pendingWorkerRequests.entries()) {
+        clearTimeout(entry.timeoutId);
+        pendingWorkerRequests.delete(reqId);
+        entry.reject(error);
+    }
+    if (worker) {
+        try { worker.terminate().catch(() => {}); } catch {}
+    }
+}
+
+function getWarmWordBankWorker() {
+    if (warmWordBankWorker) return warmWordBankWorker;
+
+    const worker = new Worker(workerPath);
+    if (typeof worker.unref === 'function') {
+        worker.unref();
+    }
+
+    worker.on('message', (msg) => {
+        if (!msg || typeof msg.requestId !== 'number') return;
+        const entry = pendingWorkerRequests.get(msg.requestId);
+        if (!entry) return;
+        clearTimeout(entry.timeoutId);
+        pendingWorkerRequests.delete(msg.requestId);
+
+        if (msg.error) {
+            entry.reject(new Error(msg.error));
+        } else {
+            entry.resolve({
+                battleScheduleWithBanks: msg.result.battleScheduleWithBanks,
+                updatedPlayerSeenChunks: msg.result.updatedPlayerSeenChunks
+            });
+        }
+    });
+
+    worker.on('error', (err) => {
+        if (warmWordBankWorker === worker) {
+            resetWarmWorkerWithError(err);
+        }
+    });
+
+    worker.on('exit', (code) => {
+        if (warmWordBankWorker === worker) {
+            resetWarmWorkerWithError(new Error(`Worker stopped with exit code ${code}`));
+        }
+    });
+
+    warmWordBankWorker = worker;
+    return worker;
+}
+
+export function terminateWordBankWorker() {
+    const worker = warmWordBankWorker;
+    warmWordBankWorker = null;
+    for (const [reqId, entry] of pendingWorkerRequests.entries()) {
+        clearTimeout(entry.timeoutId);
+        pendingWorkerRequests.delete(reqId);
+        entry.reject(new Error('Word bank worker terminated'));
+    }
+    if (worker) {
+        return worker.terminate().catch(() => {});
+    }
+    return Promise.resolve();
+}
+
 /**
- * Offloads the word bank generation to a worker thread.
+ * Offloads the word bank generation to a persistent reusable worker thread.
  * @param {object} game The game object.
  * @returns {Promise<object>} A promise that resolves with the battle schedule and updated seen chunks.
  */
 export function generateWordBanksWithWorker(game) {
     return new Promise((resolve, reject) => {
-        const worker = new Worker(workerPath, {
-            workerData: {
-                language: game.language,
-                players: game.players.map(p => ({ id: p.id, name: p.name })), // Pass sanitized players for logging
-                playerAnswers: game.playerAnswers,
-                answerHistory: game.answerHistory,
-                battleSchedule: game.battleSchedule,
-                playerSeenChunks: game.playerSeenChunks,
-                preGeneratedFallbackWords: game.preGeneratedFallbackWords,
-                currentRound: game.currentRound,
-                battleHistory: game.battleHistory || [],
-                playerUsedBundles: game.playerUsedBundles || {}
-            }
-        });
-
-        let settled = false;
-        const finish = (cb) => {
-            if (settled) return;
-            settled = true;
-            clearTimeout(timeoutId);
-            worker.terminate().catch(() => {});
-            cb();
+        const worker = getWarmWordBankWorker();
+        const requestId = nextWorkerRequestId++;
+        const payload = {
+            language: game.language,
+            players: (game.players || []).map(p => ({ id: p.id, name: p.name })),
+            playerAnswers: game.playerAnswers,
+            answerHistory: game.answerHistory,
+            battleSchedule: game.battleSchedule,
+            playerSeenChunks: game.playerSeenChunks,
+            preGeneratedFallbackWords: game.preGeneratedFallbackWords,
+            currentRound: game.currentRound,
+            battleHistory: game.battleHistory || [],
+            playerUsedBundles: game.playerUsedBundles || {}
         };
 
         const timeoutId = setTimeout(() => {
-            finish(() => reject(new Error('Word bank worker timed out after 5000ms')));
+            if (!pendingWorkerRequests.has(requestId)) return;
+            resetWarmWorkerWithError(new Error('Word bank worker timed out after 5000ms'));
         }, 5000);
 
-        worker.on('message', (result) => {
-            if (result.error) {
-                finish(() => reject(new Error(result.error)));
-            } else {
-                finish(() => resolve({
-                    battleScheduleWithBanks: result.battleScheduleWithBanks,
-                    updatedPlayerSeenChunks: result.updatedPlayerSeenChunks
-                }));
-            }
-        });
-
-        worker.on('error', (err) => {
-            finish(() => reject(err));
-        });
-
-        worker.on('exit', (code) => {
-            if (code !== 0) {
-                finish(() => reject(new Error(`Worker stopped with exit code ${code}`)));
-            }
-        });
+        pendingWorkerRequests.set(requestId, { resolve, reject, timeoutId });
+        try {
+            worker.postMessage({ requestId, payload });
+        } catch (err) {
+            clearTimeout(timeoutId);
+            pendingWorkerRequests.delete(requestId);
+            reject(err);
+        }
     });
 }
 
@@ -892,6 +944,7 @@ export function calculateBattlePoints(game, battle) {
     battle.annotatedAnswers = {};
     battle.winnerId = null;
     battle.royalties = [];
+    battle.promptWordsUsed = {};
 
     const compPlayers = competitors.map(cId => game.players.find(p => p.id === cId)).filter(Boolean);
     if (compPlayers.length < competitors.length) {
@@ -1135,6 +1188,32 @@ export function calculateBattlePoints(game, battle) {
 
         const rawAns = battle.answers[cId];
         const submittedTileIds = battle.answerTileIds?.[cId];
+        if (answeredCompetitors.includes(cId)) {
+            if (submittedTileIds) {
+                const tileMap = buildBattleTileLookup(battle, cId);
+                const flatIds = Array.isArray(submittedTileIds)
+                    ? submittedTileIds
+                    : [...(submittedTileIds.title || []), ...(submittedTileIds.tagline || [])];
+                battle.promptWordsUsed[cId] = flatIds.reduce((cnt, tid) => {
+                    const tile = tileMap.get(tid);
+                    return (tile && tile.source === 'prompt' && /[\p{L}\p{N}]/u.test(String(tile.text || ''))) ? cnt + 1 : cnt;
+                }, 0);
+            } else {
+                const promptWordSet = new Set(
+                    (battle.promptTokens || [])
+                        .map(pt => String(typeof pt === 'object' && pt !== null ? pt.text : pt)
+                            .replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')
+                            .toLowerCase())
+                        .filter(w => w && !isStopwordOrConnector(w, game.language))
+                );
+                const ansWords = tokenizeAnswer(rawAns)
+                    .map(w => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '').toLowerCase())
+                    .filter(w => w && !isStopwordOrConnector(w, game.language));
+                battle.promptWordsUsed[cId] = ansWords.filter(w => promptWordSet.has(w)).length;
+            }
+        } else {
+            battle.promptWordsUsed[cId] = 0;
+        }
         if (submittedTileIds) {
             const tileMap = buildBattleTileLookup(battle, cId);
             const authorIndexMap = new Map();

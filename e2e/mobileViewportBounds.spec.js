@@ -150,4 +150,20 @@ test.describe('Mobile Viewport Bounds & Usability Audit', () => {
         await expect(toast).not.toBeVisible();
         expect(nativeAlertFired).toBe(false);
     });
+
+    test('PlayerResultsView displays expanded personal accolades cleanly on 390x844 mobile', async ({ page }) => {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.goto('/?debug=player_results&players=6&pIndex=0&lang=en&viewport=mobile&hideToolbar=1');
+        await page.waitForSelector('button:has-text("VIEW BATTLE HISTORY")');
+
+        // p1 holds rainbowAlchemist, secretAdmirer, quickdraw -> verify formatted metrics appear cleanly
+        await expect(page.locator('text=Rainbow Alchemist')).toBeVisible();
+        await expect(page.locator('text=Secret Admirer')).toBeVisible();
+        await expect(page.locator('text=Quickdraw')).toBeVisible();
+
+        const overflowX = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+        expect(overflowX).toBeLessThanOrEqual(2);
+
+        await page.screenshot({ path: path.join(ARTIFACT_DIR, 'qa_mobile_results_accolades_390.png'), fullPage: false });
+    });
 });

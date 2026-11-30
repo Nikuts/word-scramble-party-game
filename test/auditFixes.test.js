@@ -343,4 +343,37 @@ describe('Audit Fixes Verification', () => {
             expect(m1.maxGames).toBeGreaterThanOrEqual(15);
         });
     });
+
+    describe('Warm Reusable WordBank Worker', () => {
+        it('serves consecutive worker requests cleanly and terminates without dangling handles', async () => {
+            const makeMockGame = (id) => ({
+                id,
+                language: 'en',
+                currentRound: 1,
+                players: [
+                    { id: 'p1', name: 'Alice' },
+                    { id: 'p2', name: 'Bob' }
+                ],
+                playerAnswers: {
+                    p1: { questions: [{ answer: 'tiny wizard eats soup' }] },
+                    p2: { questions: [{ answer: 'giant raccoon steals shoes' }] }
+                },
+                answerHistory: [],
+                battleSchedule: [{ id: `b-${id}`, competitors: ['p1', 'p2'], prompt: 'Test:' }],
+                playerSeenChunks: {},
+                preGeneratedFallbackWords: ['haunted spoon'],
+                battleHistory: [],
+                playerUsedBundles: {}
+            });
+
+            try {
+                const res1 = await battleService.generateWordBanksWithWorker(makeMockGame('W1'));
+                const res2 = await battleService.generateWordBanksWithWorker(makeMockGame('W2'));
+                expect(res1.battleScheduleWithBanks[0].wordBanks.p1.length).toBeGreaterThan(0);
+                expect(res2.battleScheduleWithBanks[0].wordBanks.p2.length).toBeGreaterThan(0);
+            } finally {
+                await battleService.terminateWordBankWorker();
+            }
+        });
+    });
 });

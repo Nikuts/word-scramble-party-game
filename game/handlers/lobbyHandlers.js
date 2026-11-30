@@ -99,6 +99,7 @@ export async function handleCreateGame(io, socket, { language, tvMode = false, m
         id: gameId,
         serverIP: serverIP,
         hostDisplaySocketId: socket.id,
+        hostToken: helpers.generatePlayerToken(),
         language: language,
         players: [],
         phase: 'lobby',
@@ -138,7 +139,7 @@ export async function handleCreateGame(io, socket, { language, tvMode = false, m
     manager.addGame(gameId, game);
     socket.join(gameId);
     helpers.bindSocketToGame(socket, gameId, { isHostDisplay: true });
-    socket.emit('game-created', { gameId });
+    socket.emit('game-created', { gameId, hostToken: game.hostToken });
     
     const INACTIVITY_TIMEOUT = 1 * 60 * 60 * 1000; // 1 hour
     game.inactivityTimeoutId = setTimeout(() => {
@@ -350,6 +351,13 @@ export function handleSendLobbyEmoji(io, socket, { gameId, emoji, reaction }) {
 
     if (now - lastSent >= COOLDOWN_MS) {
         game.playerActionCooldowns.set(cooldownKey, now);
+        if (game.phase === 'battle_result_reveal') {
+            const activeBattle = game.battleSchedule?.[game.currentVotingBattleIndex];
+            if (activeBattle) {
+                if (!activeBattle.revealReactions) activeBattle.revealReactions = {};
+                activeBattle.revealReactions[player.id] = (activeBattle.revealReactions[player.id] || 0) + 1;
+            }
+        }
         if (game.hostDisplaySocketId) {
             io.to(game.hostDisplaySocketId).emit('lobby-emoji-sent', {
                 avatar: player.avatar,

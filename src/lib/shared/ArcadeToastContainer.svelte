@@ -95,6 +95,11 @@
                 pausedIds.delete(existingId);
             }
         }
+        for (const announcedId of Array.from(announcedIds)) {
+            if (!activeIds.has(announcedId)) {
+                announcedIds.delete(announcedId);
+            }
+        }
 
         if ($toasts.length > 0 && typeof document !== 'undefined') {
             const curActive = document.activeElement;
@@ -148,6 +153,7 @@
         }
         timers.clear();
         pausedIds.clear();
+        announcedIds.clear();
     });
 </script>
 

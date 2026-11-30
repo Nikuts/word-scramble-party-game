@@ -1,10 +1,12 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import * as manager from '../game/manager.js';
 import {
     shuffleArray,
     generateGameId,
     generatePlayerId,
     generatePlayerToken,
     getSanitizedGameState,
+    broadcastGameState,
     getChunksFromText,
     tokenizeText,
     formatAnswerText
@@ -113,6 +115,78 @@ describe('Game Helper Functions', () => {
             const sanitized = getSanitizedGameState(mockGame);
             expect(sanitized.phaseTimer).toBeGreaterThanOrEqual(29);
             expect(sanitized.phaseTimer).toBeLessThanOrEqual(30);
+        });
+
+        it('broadcastGameState preserves per-viewer voting privacy while sharing precomputed battle projections', () => {
+            const gameId = 'BPRO';
+            const game = {
+                id: gameId,
+                hostDisplaySocketId: 'host-sock',
+                language: 'en',
+                phase: 'battle_voting',
+                isPaused: false,
+                currentRound: 1,
+                currentVotingBattleIndex: 0,
+                phaseEndTime: Date.now() + 20000,
+                players: [
+                    { id: 'p1', name: 'Alice', avatar: '🦊', socketId: 'sock-p1', score: 0, isHost: true },
+                    { id: 'p2', name: 'Bob', avatar: '🐸', socketId: 'sock-p2', score: 0, isHost: false },
+                    { id: 'p3', name: 'Charlie', avatar: '🤖', socketId: 'sock-p3', score: 0, isHost: false },
+                    { id: 'p4', name: 'Diana', avatar: '🧙', socketId: 'sock-p4', score: 0, isHost: false }
+                ],
+                playerAnswers: {},
+                battleSchedule: [
+                    {
+                        id: 'b-1-0',
+                        competitors: ['p1', 'p2'],
+                        optionOrder: ['p2', 'p1'],
+                        prompt: 'Rule #1:',
+                        answers: { p1: 'Alpha joke', p2: 'Beta joke' },
+                        votes: { p3: 'p1' }
+                    }
+                ]
+            };
+            manager.addGame(gameId, game);
+
+            try {
+                const emittedByTarget = {};
+                const mockIo = {
+                    to: vi.fn((target) => ({
+                        emit: vi.fn((event, payload) => {
+                            emittedByTarget[target] = { event, payload };
+                        })
+                    }))
+                };
+
+                broadcastGameState(mockIo, gameId);
+
+                const hostBattle = emittedByTarget['host-sock'].payload.battleSchedule[0];
+                const compBattle = emittedByTarget['sock-p1'].payload.battleSchedule[0];
+                const votedBattle = emittedByTarget['sock-p3'].payload.battleSchedule[0];
+                const unvotedBattle = emittedByTarget['sock-p4'].payload.battleSchedule[0];
+
+                expect(hostBattle.votingOptions).toEqual([
+                    { optionId: 'opt_0', answer: 'Beta joke' },
+                    { optionId: 'opt_1', answer: 'Alpha joke' }
+                ]);
+                expect(hostBattle.votedCount).toBe(1);
+                expect(hostBattle.totalVoters).toBe(2);
+                expect(hostBattle.competitors).toEqual([]);
+
+                expect(compBattle.isCompetitor).toBe(true);
+                expect(compBattle.hasVoted).toBe(false);
+                expect(compBattle.votes).toEqual({});
+
+                expect(votedBattle.isCompetitor).toBe(false);
+                expect(votedBattle.hasVoted).toBe(true);
+                expect(votedBattle.votes).toEqual({ p3: true });
+
+                expect(unvotedBattle.isCompetitor).toBe(false);
+                expect(unvotedBattle.hasVoted).toBe(false);
+                expect(unvotedBattle.votes).toEqual({});
+            } finally {
+                manager.deleteGame(gameId);
+            }
         });
     });
 

@@ -177,7 +177,92 @@ function sanitizePlayerAnswersForViewer(game, viewer) {
     return hostPlayerAnswers;
 }
 
-function sanitizeBattleScheduleForViewer(game, viewer) {
+function buildVotingProjection(game) {
+    const schedule = game.battleSchedule || [];
+    const activeIndex = game.currentVotingBattleIndex;
+    let activeShared = null;
+    let activeCompetitorSet = null;
+    let activeBattleVotes = null;
+
+    const stubs = schedule.map((b, index) => {
+        if (index === activeIndex) {
+            const optionOrder = b.optionOrder || b.competitors || [];
+            const votingOptions = optionOrder.map((cId, idx) => ({
+                optionId: `opt_${idx}`,
+                answer: b.answers?.[cId]
+            }));
+            const anonymousAnswers = {};
+            votingOptions.forEach(opt => {
+                anonymousAnswers[opt.optionId] = opt.answer;
+            });
+            const eligibleVoters = (game.players || []).filter(p => !(b.competitors || []).includes(p.id) && (p.socketId !== null || b.votes?.[p.id]));
+            const totalVoters = eligibleVoters.length;
+            const votedCount = eligibleVoters.filter(p => Boolean(b.votes?.[p.id])).length;
+            activeCompetitorSet = new Set(b.competitors || []);
+            activeBattleVotes = b.votes || {};
+            activeShared = {
+                id: b.id,
+                formatConfig: b.formatConfig,
+                prompt: b.prompt,
+                genre: b.genre,
+                premise: b.premise,
+                competitorCount: (b.competitors || []).length,
+                votingOptions,
+                votedCount,
+                totalVoters,
+                competitors: [],
+                answers: anonymousAnswers,
+                wordBanks: {},
+                promptTokens: []
+            };
+        }
+        return {
+            id: b.id,
+            competitors: [],
+            promptTokens: [],
+            wordBanks: {},
+            answers: {},
+            votes: {}
+        };
+    });
+
+    return { stubs, activeIndex, activeShared, activeCompetitorSet, activeBattleVotes };
+}
+
+function buildRevealBattleSchedule(game) {
+    const schedule = game.battleSchedule || [];
+    return schedule.map((b, index) => {
+        if (index !== game.currentVotingBattleIndex) {
+            return {
+                id: b.id,
+                competitors: [],
+                promptTokens: [],
+                wordBanks: {},
+                answers: {},
+                votes: {}
+            };
+        }
+        return {
+            id: b.id,
+            competitors: b.competitors || [],
+            formatConfig: b.formatConfig,
+            prompt: b.prompt,
+            genre: b.genre,
+            premise: b.premise,
+            answers: b.answers || {},
+            votes: b.votes || {},
+            winnerId: b.winnerId || null,
+            pointsAwarded: b.pointsAwarded || {},
+            scoreBreakdown: b.scoreBreakdown || {},
+            annotatedAnswers: b.annotatedAnswers || {},
+            royalties: b.royalties || [],
+            wordBanks: {},
+            promptTokens: []
+        };
+    });
+}
+
+function sanitizeBattleScheduleForViewer(game, viewer, precomputed = null) {
     const schedule = game.battleSchedule || [];
     if (schedule.length === 0) return [];
 
@@ -250,84 +335,25 @@ function sanitizeBattleScheduleForViewer(game, viewer) {
     }
 
     if (phase === 'voting_get_ready' || phase === 'battle_voting') {
-        return schedule.map((b, index) => {
-            if (index !== game.currentVotingBattleIndex) {
-                return {
-                    id: b.id,
-                    competitors: [],
-                    promptTokens: [],
-                    wordBanks: {},
-                    answers: {},
-                    votes: {}
-                };
+        const projection = precomputed?.votingProjection || buildVotingProjection(game);
+        const { stubs, activeIndex, activeShared, activeCompetitorSet, activeBattleVotes } = projection;
+        return stubs.map((stub, index) => {
+            if (index !== activeIndex || !activeShared) {
+                return stub;
             }
-
-            const optionOrder = b.optionOrder || b.competitors || [];
-            const votingOptions = optionOrder.map((cId, idx) => ({
-                optionId: `opt_${idx}`,
-                answer: b.answers?.[cId]
-            }));
-            const anonymousAnswers = {};
-            votingOptions.forEach(opt => {
-                anonymousAnswers[opt.optionId] = opt.answer;
-            });
-            const eligibleVoters = (game.players || []).filter(p => !(b.competitors || []).includes(p.id) && (p.socketId !== null || b.votes?.[p.id]));
-            const totalVoters = eligibleVoters.length;
-            const votedCount = eligibleVoters.filter(p => Boolean(b.votes?.[p.id])).length;
-            const isCompetitor = isPlayer ? Boolean(b.competitors?.includes(playerId)) : false;
-            const hasVoted = isPlayer ? Boolean(b.votes?.[playerId]) : false;
-
+            const isCompetitor = isPlayer ? Boolean(activeCompetitorSet?.has(playerId)) : false;
+            const hasVoted = isPlayer ? Boolean(activeBattleVotes?.[playerId]) : false;
             return {
-                id: b.id,
-                formatConfig: b.formatConfig,
-                prompt: b.prompt,
-                genre: b.genre,
-                premise: b.premise,
-                competitorCount: (b.competitors || []).length,
-                votingOptions,
-                votedCount,
-                totalVoters,
+                ...activeShared,
                 isCompetitor,
                 hasVoted,
-                competitors: [],
-                answers: anonymousAnswers,
-                votes: hasVoted && playerId ? { [playerId]: true } : {},
-                wordBanks: {},
-                promptTokens: []
+                votes: hasVoted && playerId ? { [playerId]: true } : {}
             };
         });
     }
 
     if (phase === 'battle_result_reveal') {
-        return schedule.map((b, index) => {
-            if (index !== game.currentVotingBattleIndex) {
-                return {
-                    id: b.id,
-                    competitors: [],
-                    promptTokens: [],
-                    wordBanks: {},
-                    answers: {},
-                    votes: {}
-                };
-            }
-            return {
-                id: b.id,
-                competitors: b.competitors || [],
-                formatConfig: b.formatConfig,
-                prompt: b.prompt,
-                genre: b.genre,
-                premise: b.premise,
-                answers: b.answers || {},
-                votes: b.votes || {},
-                winnerId: b.winnerId || null,
-                pointsAwarded: b.pointsAwarded || {},
-                scoreBreakdown: b.scoreBreakdown || {},
-                annotatedAnswers: b.annotatedAnswers || {},
-                royalties: b.royalties || [],
-                wordBanks: {},
-                promptTokens: []
-            };
-        });
+        return precomputed?.revealBattleSchedule || buildRevealBattleSchedule(game);
     }
 
     return [];
@@ -401,7 +427,7 @@ export function getSanitizedGameState(game, viewer = { role: 'hostDisplay' }, pr
         // Tailored per-viewer payloads (R3)
         players: sanitizedPlayers,
         playerAnswers: sanitizePlayerAnswersForViewer(game, viewer),
-        battleSchedule: sanitizeBattleScheduleForViewer(game, viewer),
+        battleSchedule: sanitizeBattleScheduleForViewer(game, viewer, precomputed),
         battleHistory: precomputed?.battleHistory ?? sanitizeBattleHistoryForViewer(game),
         superlatives: game.superlatives || null,
     };
@@ -414,6 +440,8 @@ export function broadcastGameState(io, gameId) {
     const game = getGame(gameId);
     if (!game) return;
 
+    const isVotingPhase = game.phase === 'voting_get_ready' || game.phase === 'battle_voting';
+    const isRevealPhase = game.phase === 'battle_result_reveal';
     const precomputed = {
         sanitizedPlayers: (game.players || []).map(p => ({
             id: p.id,
@@ -428,7 +456,9 @@ export function broadcastGameState(io, gameId) {
         remainingTime: game.phaseEndTime && !game.isPaused
             ? Math.max(0, Math.round((game.phaseEndTime - Date.now()) / 1000))
             : 0,
-        battleHistory: game.phase === 'results' ? sanitizeBattleHistoryForViewer(game) : []
+        battleHistory: game.phase === 'results' ? sanitizeBattleHistoryForViewer(game) : [],
+        ...(isVotingPhase ? { votingProjection: buildVotingProjection(game) } : {}),
+        ...(isRevealPhase ? { revealBattleSchedule: buildRevealBattleSchedule(game) } : {})
     };
 
     let sentAny = false;

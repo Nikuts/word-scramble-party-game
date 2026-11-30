@@ -91,6 +91,13 @@ export function handleSubmitBattleAnswer(io, socket, { gameId, playerId, battleI
         if (!resolved) return;
 
         battle.answers[player.id] = resolved.answer;
+        if (!battle.submissionTiming) battle.submissionTiming = {};
+        const submittedAt = Date.now();
+        battle.submissionTiming[player.id] = {
+            elapsedMs: game.phaseStartTime ? Math.max(0, submittedAt - game.phaseStartTime) : null,
+            remainingMs: game.phaseEndTime ? Math.max(0, game.phaseEndTime - submittedAt) : null,
+            timedOut: false
+        };
         if (game.partialAnswers?.[`b-${battleId}-${player.id}`] !== undefined) {
             delete game.partialAnswers[`b-${battleId}-${player.id}`];
         }
