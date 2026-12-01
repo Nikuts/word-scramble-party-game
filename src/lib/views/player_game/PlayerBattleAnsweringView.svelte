@@ -3,6 +3,7 @@
     import Sortable from 'sortablejs';
     import { t, language, sendMessage, sendReaction, getPartialAnswers, clearConsumedPartialAnswers, gameState } from '../../../stores.js';
     import { formatWordsLabel } from '../../../ui_text.js';
+    import { getFinaleModeMeta } from '../../../../shared/finalRoundModes.js';
     import { formatAnswerText } from '../../utils.js';
     import SevenSegmentDisplay from '../../shared/SevenSegmentDisplay.svelte';
     import PixelAvatar from '../../shared/PixelAvatar.svelte';
@@ -410,13 +411,14 @@
     {#if battlesToAnswer && battlesToAnswer.length > 0 && battleForms[battlesToAnswer[0].id]}
         {@const battle = battlesToAnswer[0]}
         {@const battleForm = battleForms[battle.id]}
+        {@const finaleMeta = battleForm?.isFinal ? getFinaleModeMeta(battle, $t) : null}
         {@const hasAnswerWords = battleForm ? (battleForm.isFinal ? (countVocabularyWords(battleForm.titleWords) > 0 && countVocabularyWords(battleForm.taglineWords) > 0) : countVocabularyWords(battleForm.answerWords) > 0) : false}
 
         <header class="flex flex-row items-center justify-between gap-2 flex-shrink-0 pt-0.5 mb-2.5">
             <div class="fighter-crest bg-pink-950/90 border border-pink-400 text-pink-200 text-xs sm:text-sm">
                 <ArcadeIcon name="sword" className="w-3.5 h-3.5" />
                 <span>
-                    {battleForm.isFinal ? ($t.finalBattle || 'FINAL MOVIE BATTLE') : (battle.competitors.length === 4 ? ($t.quadLabel || '4-WAY BRAWL') : (battle.competitors.length === 3 ? ($t.brawlLabel || '3-WAY BRAWL') : ($t.battleShort || 'BATTLE')))} {currentBattleNum}/{totalAssigned}
+                    {battleForm.isFinal ? finaleMeta.crestLabel : (battle.competitors.length === 4 ? ($t.quadLabel || '4-WAY BRAWL') : (battle.competitors.length === 3 ? ($t.brawlLabel || '3-WAY BRAWL') : ($t.battleShort || 'BATTLE')))} {currentBattleNum}/{totalAssigned}
                 </span>
             </div>
             <SevenSegmentDisplay time={timer} showLabel={false} size="sm" />
@@ -429,8 +431,11 @@
                 <div class="order-1 md:col-span-5 md:col-start-1 md:row-start-1 space-y-2.5">
                     <div class="bg-[#131126] border-2 border-[#332e59] cut-md p-3">
                         <div class="flex items-center justify-between mb-1.5">
-                            <span class="text-xs font-display text-pink-300 uppercase tracking-widest">
-                                {battleForm.isFinal ? ($t.movieGenre || 'MOVIE GENRE') : ($t.prompt || 'PROMPT')}
+                            <span class="text-xs font-display {finaleMeta?.isNews ? 'text-rose-300' : (finaleMeta?.isProduct ? 'text-amber-300' : 'text-pink-300')} uppercase tracking-widest inline-flex items-center gap-1.5">
+                                {#if finaleMeta?.isNews}
+                                    <span class="px-1.5 py-0.5 bg-rose-600 text-white text-[10px] leading-none cut-sm">● {$t.liveBadge || 'LIVE'}</span>
+                                {/if}
+                                <span>{battleForm.isFinal ? finaleMeta.promptHeaderLabel : ($t.prompt || 'PROMPT')}</span>
                             </span>
 
                             <button
@@ -450,7 +455,7 @@
 
                         <div class="text-sm sm:text-base font-sans font-bold text-slate-100 text-center leading-snug py-1">
                             {#if battleForm.isFinal && (battle.genre || battle.formatConfig?.genre)}
-                                <p class="font-display text-sm text-amber-300 uppercase tracking-wider mb-1">{battle.genre || battle.formatConfig?.genre}</p>
+                                <p class="font-display text-sm {finaleMeta?.isNews ? 'text-rose-300' : 'text-amber-300'} uppercase tracking-wider mb-1">{battle.genre || battle.formatConfig?.genre}</p>
                             {/if}
                             <div class="flex flex-wrap items-baseline justify-center gap-x-1.5 gap-y-1">
                                 {#each getPromptWordGroups(battleForm.promptWords, battle, battleForm.isFinal) as group (group[0].id)}
@@ -482,7 +487,7 @@
                         {#if battleForm.isFinal}
                             {@const finalVocabCount = countVocabularyWords([...battleForm.titleWords, ...battleForm.taglineWords])}
                             <div class="flex items-center justify-between text-xs font-display uppercase tracking-widest text-slate-400 mb-1">
-                                <span class="{battleForm.activeLine === 'title' ? 'text-pink-300' : ''}">{$t.movieTitle || 'Movie Title'}</span>
+                                <span class="{battleForm.activeLine === 'title' ? 'text-pink-300' : ''}">{finaleMeta.line1Label}</span>
                                 <div class="flex items-center gap-2">
                                     <span class="text-xs text-slate-400 font-mono">{finalVocabCount} {getWordCountLabel(finalVocabCount, $t)}</span>
                                     {#if battleForm.titleWords.length > 0}
@@ -493,7 +498,8 @@
                             <div
                                 role="button"
                                 tabindex="0"
-                                aria-label="Select Movie Title for adding words"
+                                data-testid="final-line-title"
+                                aria-label="Select {finaleMeta.line1Label} for adding words"
                                 use:sortableList={battleForm.titleWords}
                                 on:listUpdated={e => handleListUpdate(e.detail, battle.id, 'title')}
                                 class="w-full text-left min-h-[3rem] p-2.5 cut-sm bg-[#070610] border-2 border-dashed flex flex-wrap gap-1.5 items-center mb-2 cursor-pointer {battleForm.activeLine === 'title' ? 'border-pink-400 bg-pink-950/15' : 'border-[#332e59]'}"
@@ -501,7 +507,7 @@
                                 on:keydown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); battleForms[battle.id].activeLine = 'title'; } }}
                             >
                                 {#if battleForm.titleWords.length === 0}
-                                    <span class="text-xs sm:text-sm text-slate-500 italic pl-1">{$t.clickWordsHintFinal || 'Tap words to assemble title'}</span>
+                                    <span class="text-xs sm:text-sm text-slate-500 italic pl-1">{finaleMeta.line1Placeholder}</span>
                                 {/if}
                                 {#each battleForm.titleWords as word (word.id)}
                                     <div class="answer-word keycap-answer">
@@ -512,7 +518,12 @@
                             </div>
 
                             <div class="flex items-center justify-between text-xs font-display uppercase tracking-widest text-slate-400 mb-1">
-                                <span class="{battleForm.activeLine === 'tagline' ? 'text-pink-300' : ''}">{$t.movieTagline || 'Tagline'}</span>
+                                <span class="inline-flex items-center gap-1.5 {battleForm.activeLine === 'tagline' ? 'text-pink-300' : ''}">
+                                    <span>{finaleMeta.line2Label}</span>
+                                    {#if finaleMeta?.isProduct}
+                                        <span class="text-amber-300 tracking-tighter">★☆☆☆☆</span>
+                                    {/if}
+                                </span>
                                 {#if battleForm.taglineWords.length > 0}
                                     <button type="button" class="text-rose-400 hover:text-rose-300 font-sans text-xs cursor-pointer font-bold" on:click={() => clearLine(battle.id, 'tagline')}>✕ {$t.clear || 'Clear'}</button>
                                 {/if}
@@ -520,7 +531,8 @@
                             <div
                                 role="button"
                                 tabindex="0"
-                                aria-label="Select Movie Tagline for adding words"
+                                data-testid="final-line-tagline"
+                                aria-label="Select {finaleMeta.line2Label} for adding words"
                                 use:sortableList={battleForm.taglineWords}
                                 on:listUpdated={e => handleListUpdate(e.detail, battle.id, 'tagline')}
                                 class="w-full text-left min-h-[3rem] p-2.5 cut-sm bg-[#070610] border-2 border-dashed flex flex-wrap gap-1.5 items-center cursor-pointer {battleForm.activeLine === 'tagline' ? 'border-pink-400 bg-pink-950/15' : 'border-[#332e59]'}"
@@ -528,7 +540,7 @@
                                 on:keydown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); battleForms[battle.id].activeLine = 'tagline'; } }}
                             >
                                 {#if battleForm.taglineWords.length === 0}
-                                    <span class="text-xs sm:text-sm text-slate-500 italic pl-1">{$t.clickWordsHintFinal || 'Tap words to assemble tagline'}</span>
+                                    <span class="text-xs sm:text-sm text-slate-500 italic pl-1">{finaleMeta.line2Placeholder}</span>
                                 {/if}
                                 {#each battleForm.taglineWords as word (word.id)}
                                     <div class="answer-word keycap-answer">

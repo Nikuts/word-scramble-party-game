@@ -34,9 +34,9 @@
 
     // URL Query Params parser
     const KNOWN_SCREENS = new Set([
-        'player_lobby', 'player_avatar', 'player_question', 'player_battle_single',
+        'player_lobby', 'player_avatar', 'player_question', 'player_battle_get_ready', 'player_battle_single',
         'player_battle_movie', 'player_voting', 'player_reveal', 'player_results',
-        'player_history', 'host_lobby', 'host_question', 'host_game_question',
+        'player_history', 'host_lobby', 'host_get_ready', 'host_question', 'host_game_question',
         'host_answering', 'host_voting', 'host_reveal', 'host_podium',
         'instructions', 'avatar_gallery'
     ]);
@@ -51,6 +51,9 @@
     let isGeneratingThemes = urlParams.get('generatingThemes') === '1';
     let mockColorTheme = urlParams.get('colorTheme') || 'arcade';
     let forceCompetitors = parseInt(urlParams.get('competitors')) || 0;
+    const rawFinaleMode = urlParams.get('finaleMode');
+    let finaleMode = ['movie', 'product', 'news'].includes(rawFinaleMode) ? rawFinaleMode : 'movie';
+    let forceFinale = urlParams.get('final') === '1' || rawFinaleMode !== null || activeScreen === 'player_battle_movie' || activeScreen === 'player_battle_get_ready' || activeScreen === 'host_get_ready';
 
     let tileCount = parseInt(urlParams.get('tiles')) || 35;
     let isTvMode = urlParams.get('tvMode') === '1' || urlParams.get('tvMode') === 'true';
@@ -156,35 +159,149 @@
             wordBank: slicedBank
         };
 
-        const movieGenre = isUkrainian ? 'Низькобюджетна фантастика' : 'Low-Budget Sci-Fi';
-        const moviePremise = isUkrainian ? 'Дві ворогуючі бабусі беруть участь у підпільних перегонах на машинах часу.' : 'Two rival grandmas compete in an underground time-traveling street racing tournament.';
-        const movieBattle = {
+        const finaleSamples = {
+            movie: {
+                genre: isUkrainian ? 'Низькобюджетна фантастика' : 'Low-Budget Sci-Fi',
+                premise: isUkrainian
+                    ? 'Дві ворогуючі бабусі беруть участь у підпільних перегонах на машинах часу.'
+                    : 'Two rival grandmas compete in an underground time-traveling street racing tournament.',
+                tokensEn: ['Two', 'rival', 'grandmas', 'compete', 'in', 'an', 'underground', 'time-traveling', 'street', 'racing', 'tournament.'],
+                tokensUa: ['Дві', 'ворогуючі', 'бабусі', 'беруть', 'участь', 'у', 'підпільних', 'перегонах', 'на', 'машинах', 'часу.'],
+                labels: isUkrainian ? ['Назва фільму', 'Слоган фільму'] : ['Movie Title', 'Tagline'],
+                answersEn: [
+                    { title: 'Turbo Granny Drift', tagline: 'Never apologize for breaking the spacetime speed limit.' },
+                    { title: 'Gran Prix 2099', tagline: 'Screaming giant laser grandmas demand hot pizza.' },
+                    { title: 'Time Bingo Fury', tagline: 'Flying slippers strike back across the universe.' },
+                    { title: 'Chrono Knitting Club', tagline: 'Stealing all cheese before yesterday expires.' }
+                ],
+                answersUa: [
+                    { title: 'Форсаж на тапках', tagline: 'Бабусі ніколи не вибачаються за дрифт у часі.' },
+                    { title: 'Бабка-Термінатор 3000', tagline: 'Лазерна картопля летить на повну гучність.' },
+                    { title: 'Перегони за знижками', tagline: 'Пухнастий борсук викрав машину часу.' },
+                    { title: 'Швидкі та сиві', tagline: 'Гаряча піца чекає в минулому столітті.' }
+                ]
+            },
+            product: {
+                genre: isUkrainian ? 'Кухонний жах' : 'Kitchen Curse',
+                premise: isUkrainian
+                    ? 'Розумний тостер критикує ваш сніданок перед тим, як спалити хліб.'
+                    : 'A smart toaster that critiques your breakfast choices before burning your sourdough bread.',
+                tokensEn: ['A', 'smart', 'toaster', 'that', 'critiques', 'your', 'breakfast', 'choices', 'before', 'burning', 'your', 'sourdough', 'bread.'],
+                tokensUa: ['Розумний', 'тостер', 'критикує', 'ваш', 'сніданок', 'перед', 'тим', 'як', 'спалити', 'хліб.'],
+                labels: isUkrainian ? ['Назва товару', 'Відгук на 1 зірку'] : ['Product Name', '1-Star Review'],
+                answersEn: [
+                    { title: 'ToastShamer Pro 3000', tagline: 'Critiqued my outfit then incinerated three pizzas in protest.' },
+                    { title: 'Judgmental CrumbBox', tagline: 'Called me lazy and triggered the smoke alarm forever.' },
+                    { title: 'SnarkBread Turbo', tagline: 'Never buy again unless you enjoy screaming at breakfast.' },
+                    { title: 'Charcoal Concierge', tagline: 'Turned sourdough into spicy disco charcoal in two seconds.' }
+                ],
+                answersUa: [
+                    { title: 'Хлібокритик Про', tagline: 'Образив мій сніданок і спалив усю кухню за три секунди.' },
+                    { title: 'Тостер-Прокурор', tagline: 'Кричить про калорії та ховає масло в подушку.' },
+                    { title: 'Димний Сніданок 2000', tagline: 'Пухнастий дим безкоштовно, але без тостів.' },
+                    { title: 'Суддя На Кухні', tagline: 'Погана покупка — навіть кіт вимагає повернення коштів.' }
+                ]
+            },
+            news: {
+                genre: isUkrainian ? 'МІСЦЕВІ НОВИНИ' : 'LOCAL ALERT',
+                premise: isUkrainian
+                    ? 'Чотирнадцять рудих котів захопили кабінет мера, вимагаючи подвійних порцій смаженої риби.'
+                    : 'Fourteen tuxedo cats occupied the mayor office demanding unlimited tuna budgets today.',
+                tokensEn: ['Fourteen', 'tuxedo', 'cats', 'occupied', 'the', 'mayor', 'office', 'demanding', 'unlimited', 'tuna', 'budgets', 'today.'],
+                tokensUa: ['Чотирнадцять', 'рудих', 'котів', 'захопили', 'кабінет', 'мера', 'вимагаючи', 'смаженої', 'риби.'],
+                labels: isUkrainian ? ['Терміновий заголовок', 'Коментар очевидця'] : ['Breaking Headline', 'Eyewitness Quote'],
+                answersEn: [
+                    { title: 'TUXEDO CAT COUP SHUTS DOWN CITY HALL', tagline: 'I brought my tuna sandwich and accepted our fluffy overlords.' },
+                    { title: 'FELINE TAX HIKE PASSED IN RECORD TIME', tagline: 'They locked the mayor inside with a laser potato.' },
+                    { title: 'EMERGENCY NAP DECLARED ACROSS DOWNTOWN', tagline: 'Honestly the cats run budgets better than last week.' },
+                    { title: 'FOURTEEN BOSSES DEMAND EXTRA CHEESE PIZZA', tagline: 'Never negotiate without fluffy slippers and heavy snacks.' }
+                ],
+                answersUa: [
+                    { title: 'КОТИ ЗАХОПИЛИ МЕРІЮ І БЮДЖЕТ РИБИ', tagline: 'Я прийшов за довідкою, а тепер працюю на рудого мера.' },
+                    { title: 'ПУХНАСТИЙ ПЕРЕВОРОТ У ЦЕНТРІ МІСТА', tagline: 'Він вимагав смажену піцу та заборонив пилососи.' },
+                    { title: 'ТЕРМІНОВИЙ СОН ОГОЛОШЕНО В УСІХ ОФІСАХ', tagline: 'Чесно кажучи, коти керують містом набагато краще.' },
+                    { title: 'ЧОТИРНАДЦЯТЬ КОТІВ ПІДПИСАЛИ НОВИЙ ЗАКОН', tagline: 'Більше риби, менше нарад — я голосую за них.' }
+                ]
+            }
+        };
+        const activeSample = finaleSamples[finaleMode] || finaleSamples.movie;
+        const finaleTokens = (isUkrainian ? activeSample.tokensUa : activeSample.tokensEn).map((t, i) => ({
+            id: `pt-f-${i}`,
+            text: t,
+            isPrompt: true
+        }));
+        const finaleAnswersList = isUkrainian ? activeSample.answersUa : activeSample.answersEn;
+        const finaleAnswersMap = {};
+        const finaleAnnotatedMap = {};
+        mockCompetitors.forEach((cid, idx) => {
+            const sample = finaleAnswersList[idx % finaleAnswersList.length];
+            finaleAnswersMap[cid] = sample;
+            finaleAnnotatedMap[cid] = {
+                isFinal: true,
+                title: sample.title.split(' ').map((w, wi) => ({ text: w, authorIndex: (wi + idx) % 4 })),
+                tagline: sample.tagline.split(' ').map((w, wi) => ({ text: w, authorIndex: (wi + idx + 1) % 4 }))
+            };
+        });
+        if (isBattleAnsweringScreen) {
+            delete finaleAnswersMap[activePlayer.id];
+        }
+        const finaleBattle = {
             ...singleBattle,
             id: 'b-3-0',
-            genre: movieGenre,
-            premise: moviePremise,
-            promptTokens: (isUkrainian
-                ? ['Дві', 'ворогуючі', 'бабусі', 'беруть', 'участь', 'у', 'підпільних', 'перегонах', 'на', 'машинах', 'часу.']
-                : ['Two', 'rival', 'grandmas', 'compete', 'in', 'an', 'underground', 'time-traveling', 'street', 'racing', 'tournament.']
-            ).map((t, i) => ({ id: `pt-m-${i}`, text: t, isPrompt: true })),
+            finaleMode,
+            genre: activeSample.genre,
+            premise: activeSample.premise,
+            prompt: `${activeSample.genre}: ${activeSample.premise}`,
+            promptTokens: finaleTokens,
+            answers: finaleAnswersMap,
             formatConfig: {
                 formatType: 'multi_line',
-                genre: movieGenre,
-                premise: moviePremise,
-                labels: isUkrainian ? ['Назва фільму', 'Слоган'] : ['Movie Title', 'Tagline']
+                finaleMode,
+                genre: activeSample.genre,
+                premise: activeSample.premise,
+                lines: [
+                    { id: 'title', label: activeSample.labels[0], placeholder: '' },
+                    { id: 'tagline', label: activeSample.labels[1], placeholder: '' }
+                ]
             }
         };
 
         let phase = 'lobby';
-        if (activeScreen === 'player_question' || activeScreen === 'host_question' || activeScreen === 'host_game_question') phase = 'question';
+        if (activeScreen === 'host_get_ready' || activeScreen === 'player_battle_get_ready') phase = 'battle_get_ready';
+        else if (activeScreen === 'player_question' || activeScreen === 'host_question' || activeScreen === 'host_game_question') phase = 'question';
         else if (activeScreen === 'host_answering' || activeScreen === 'player_battle_single' || activeScreen === 'player_battle_movie') phase = 'battle_answering';
         else if (activeScreen === 'host_voting' || activeScreen === 'player_voting' || activeScreen.includes('voting')) phase = 'battle_voting';
         else if (activeScreen === 'host_reveal' || activeScreen === 'player_reveal' || activeScreen.includes('reveal')) phase = 'battle_result_reveal';
         else if (activeScreen.includes('results') || activeScreen.includes('podium') || activeScreen === 'host_podium' || activeScreen === 'player_history') phase = 'results';
 
-        let currentBattle = activeScreen === 'player_battle_movie' ? movieBattle : singleBattle;
+        const useFinaleBattle = activeScreen === 'player_battle_movie' || (forceFinale && activeScreen !== 'player_battle_single');
+        let currentBattle = useFinaleBattle ? finaleBattle : singleBattle;
         if (activeScreen === 'host_reveal' || activeScreen === 'player_reveal' || activeScreen === 'player_history') {
-            currentBattle = isUkrainian
+            if (useFinaleBattle) {
+                currentBattle = {
+                    ...finaleBattle,
+                    annotatedAnswers: finaleAnnotatedMap,
+                    votes: { p4: 'p2', p5: 'p2', p6: 'p1' },
+                    winnerId: 'p2',
+                    pointsAwarded: {
+                        p1: 1000,
+                        p2: 3800,
+                        p3: 400,
+                        ...(isQuadBattle ? { p4: 1000 } : {})
+                    },
+                    scoreBreakdown: {
+                        p1: { votes: 1, votePoints: 1000, winBonus: 0, sweepBonus: 0, rainbowBonus: 0 },
+                        p2: { votes: 2, votePoints: 2000, winBonus: 800, sweepBonus: 0, rainbowBonus: 400 },
+                        p3: { votes: 0, votePoints: 0, winBonus: 0, sweepBonus: 0, rainbowBonus: 400 },
+                        ...(isQuadBattle ? { p4: { votes: 1, votePoints: 1000, winBonus: 0, sweepBonus: 0, rainbowBonus: 0 } } : {})
+                    },
+                    royalties: [
+                        { authorId: 'p1', authorName: 'Alice', points: 200 },
+                        { authorId: 'p2', authorName: 'Bob', points: 300 }
+                    ]
+                };
+            } else {
+                currentBattle = isUkrainian
                 ? {
                     ...singleBattle,
                     annotatedAnswers: {
@@ -277,6 +394,7 @@
                         { authorId: 'p2', authorName: 'Bob', points: 200 }
                     ]
                 };
+            }
         }
 
         const mockQuestions = [
@@ -313,7 +431,7 @@
         const mockBattleHistory = isResultsMock
             ? [
                 {
-                    ...currentBattle,
+                    ...singleBattle,
                     id: 'b-1-0',
                     competitors: [champId, secondId],
                     winnerId: champId,
@@ -325,7 +443,7 @@
                 },
                 {
                     id: 'b-2-0',
-                    prompt: currentBattle.prompt,
+                    prompt: singleBattle.prompt,
                     competitors: [champId, thirdId],
                     winnerId: champId,
                     answers: {
@@ -336,7 +454,7 @@
                 },
                 {
                     id: 'b-2-1',
-                    prompt: currentBattle.prompt,
+                    prompt: singleBattle.prompt,
                     competitors: [secondId, thirdId],
                     winnerId: secondId,
                     answers: {
@@ -346,15 +464,27 @@
                     pointsAwarded: { [secondId]: 1050, [thirdId]: 200 }
                 },
                 {
+                    ...finaleBattle,
                     id: 'b-3-0',
-                    prompt: currentBattle.prompt,
                     competitors: [champId, thirdId],
                     winnerId: thirdId,
                     answers: {
-                        [thirdId]: isUkrainian ? 'таємний орден ледачих котів' : 'secret guild of disco turtles',
-                        [champId]: isUkrainian ? 'банан забув пароль від банку' : 'banana forgot the wifi password'
+                        [thirdId]: finaleAnswersList[0],
+                        [champId]: finaleAnswersList[1]
                     },
-                    pointsAwarded: { [thirdId]: 1100, [champId]: 300 }
+                    annotatedAnswers: {
+                        [thirdId]: {
+                            isFinal: true,
+                            title: finaleAnswersList[0].title.split(' ').map((w, wi) => ({ text: w, authorIndex: wi % 4 })),
+                            tagline: finaleAnswersList[0].tagline.split(' ').map((w, wi) => ({ text: w, authorIndex: (wi + 1) % 4 }))
+                        },
+                        [champId]: {
+                            isFinal: true,
+                            title: finaleAnswersList[1].title.split(' ').map((w, wi) => ({ text: w, authorIndex: (wi + 1) % 4 })),
+                            tagline: finaleAnswersList[1].tagline.split(' ').map((w, wi) => ({ text: w, authorIndex: (wi + 2) % 4 }))
+                        }
+                    },
+                    pointsAwarded: { [thirdId]: 2800, [champId]: 1200 }
                 }
             ]
             : [currentBattle];
@@ -367,7 +497,8 @@
             theme: isGeneratingThemes ? '' : (isUkrainian ? 'Звичайні речі, епічні передісторії' : 'Everyday Objects, Epic Backstories'),
             isGeneratingThemes,
             ...(isGeneratingThemes ? { preGeneratedThemes: { en: [], uk: [] } } : {}),
-            currentRound: activeScreen.includes('movie') || activeScreen.includes('podium') ? 3 : 1,
+            currentRound: (useFinaleBattle || activeScreen === 'host_get_ready' || activeScreen === 'player_battle_get_ready' || activeScreen.includes('podium')) ? 3 : 1,
+            finalRoundMode: finaleMode,
             battleSchedule: isResultsMock ? [] : [currentBattle],
             battleHistory: mockBattleHistory,
             currentVotingBattleIndex: 0,
@@ -388,6 +519,8 @@
             tiles: String(tileCount),
             tvMode: isTvMode ? '1' : '0',
             colorTheme: mockColorTheme,
+            finaleMode,
+            final: forceFinale ? '1' : '0',
             generatingThemes: isGeneratingThemes ? '1' : '0',
             viewport: 'full',
             hideToolbar: '1'
@@ -414,6 +547,8 @@
                 tileCount,
                 isTvMode,
                 mockColorTheme,
+                finaleMode,
+                forceFinale,
                 forceCompetitors,
                 isGeneratingThemes
             }
@@ -456,6 +591,8 @@
         viewport;
         isTvMode;
         mockColorTheme;
+        finaleMode;
+        forceFinale;
         if (useIframe) {
             syncIframeState();
         } else {
@@ -483,6 +620,8 @@
                 if (typeof s.tileCount === 'number') tileCount = s.tileCount;
                 if (typeof s.isTvMode === 'boolean') isTvMode = s.isTvMode;
                 if (typeof s.mockColorTheme === 'string') mockColorTheme = s.mockColorTheme;
+                if (typeof s.finaleMode === 'string') finaleMode = s.finaleMode;
+                if (typeof s.forceFinale === 'boolean') forceFinale = s.forceFinale;
                 if (typeof s.forceCompetitors === 'number') forceCompetitors = s.forceCompetitors;
                 if (typeof s.isGeneratingThemes === 'boolean') isGeneratingThemes = s.isGeneratingThemes;
             } else if (msg.type === 'DEV_HARNESS_RESET') {
@@ -572,6 +711,8 @@
         bind:tileCount
         bind:isTvMode
         bind:colorTheme={mockColorTheme}
+        bind:finaleMode
+        bind:forceFinale
         bind:hideToolbar
         on:changeScreen={handleScreenChange}
         on:changePlayerCount={(e) => playerCount = e.detail}
@@ -580,6 +721,23 @@
         on:changeViewport={(e) => viewport = e.detail}
         on:changeTileCount={(e) => tileCount = e.detail}
         on:changeTheme={(e) => mockColorTheme = e.detail}
+        on:changeFinaleMode={(e) => {
+            const val = e.detail;
+            if (val === 'none') {
+                forceFinale = false;
+                if (activeScreen === 'player_battle_movie') {
+                    activeScreen = 'player_battle_single';
+                }
+            } else {
+                forceFinale = true;
+                finaleMode = val;
+                if (activeScreen === 'player_battle_single' || activeScreen === 'player_lobby' || activeScreen === 'player_avatar' || activeScreen === 'player_question') {
+                    activeScreen = 'player_battle_movie';
+                } else if (activeScreen === 'host_lobby' || activeScreen === 'host_question' || activeScreen === 'host_game_question') {
+                    activeScreen = 'host_voting';
+                }
+            }
+        }}
         on:toggleTvMode={(e) => isTvMode = e.detail}
         on:triggerConfetti={handleTriggerConfetti}
         on:resetState={handleResetState}

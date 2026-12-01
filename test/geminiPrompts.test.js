@@ -60,6 +60,38 @@ describe('Language-Specific Prompt Engine (English & Ukrainian)', () => {
             expect(prompt).toContain('exactly ONE clear, funny, high-concept sentence');
             expect(prompt).not.toContain('${theme}');
         });
+
+        it('should load English finalRoundProduct prompt with category diversity and 1-star review rules', async () => {
+            const replacements = {
+                theme: sanitizeThemeForPrompt('Office Chaos'),
+                toneInstruction: 'Wacky infomercial energy',
+                numPrompts: '3'
+            };
+            const prompt = await getPrompt('finalRoundProduct', replacements, 'en');
+            expect(prompt).toBeDefined();
+            expect(prompt).toContain('"Office Chaos"');
+            expect(prompt).toContain('Cursed Product Pitch');
+            expect(prompt).toContain('CATEGORY DIVERSITY');
+            expect(prompt).toContain('1-Star Review');
+            expect(prompt).not.toContain('${theme}');
+            expect(prompt).not.toContain('${numPrompts}');
+        });
+
+        it('should load English finalRoundNews prompt with desk diversity and eyewitness rules', async () => {
+            const replacements = {
+                theme: sanitizeThemeForPrompt('Small Town Drama'),
+                toneInstruction: 'Breaking broadcast satire',
+                numPrompts: '3'
+            };
+            const prompt = await getPrompt('finalRoundNews', replacements, 'en');
+            expect(prompt).toBeDefined();
+            expect(prompt).toContain('"Small Town Drama"');
+            expect(prompt).toContain('Breaking News Broadcast');
+            expect(prompt).toContain('DESK DIVERSITY');
+            expect(prompt).toContain('Eyewitness Quote');
+            expect(prompt).not.toContain('${theme}');
+            expect(prompt).not.toContain('${numPrompts}');
+        });
     });
 
     describe('Ukrainian Prompts (prompts/ua/)', () => {
@@ -119,6 +151,36 @@ describe('Language-Specific Prompt Engine (English & Ukrainian)', () => {
             expect(prompt).toContain('Постер до фільму');
             expect(prompt).toContain('РІЗНОМАНІТТЯ ЖАНРІВ');
             expect(prompt).toContain('РІВНО ОДНИМ лаконічним, смішним реченням');
+            expect(prompt).not.toContain('${theme}');
+        });
+
+        it('should load native Ukrainian finalRoundProduct prompt with category diversity', async () => {
+            const replacements = {
+                theme: sanitizeThemeForPrompt('Домашній Затишок'),
+                toneInstruction: 'Абсурдний телемагазин',
+                numPrompts: '3'
+            };
+            const prompt = await getPrompt('finalRoundProduct', replacements, 'ua');
+            expect(prompt).toBeDefined();
+            expect(prompt).toContain('"Домашній Затишок"');
+            expect(prompt).toContain('Проклятий товар');
+            expect(prompt).toContain('РІЗНОМАНІТТЯ КАТЕГОРІЙ');
+            expect(prompt).toContain('Відгук на 1 зірку');
+            expect(prompt).not.toContain('${theme}');
+        });
+
+        it('should load native Ukrainian finalRoundNews prompt with desk diversity', async () => {
+            const replacements = {
+                theme: sanitizeThemeForPrompt('Курортний Сезон'),
+                toneInstruction: 'Екстрений випуск',
+                numPrompts: '3'
+            };
+            const prompt = await getPrompt('finalRoundNews', replacements, 'ua');
+            expect(prompt).toBeDefined();
+            expect(prompt).toContain('"Курортний Сезон"');
+            expect(prompt).toContain('Термінові новини');
+            expect(prompt).toContain('РІЗНОМАНІТТЯ РУБРИК');
+            expect(prompt).toContain('Коментар очевидця');
             expect(prompt).not.toContain('${theme}');
         });
     });

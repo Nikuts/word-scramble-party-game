@@ -1,6 +1,8 @@
 <!-- src/lib/views/host_game/HostGetReady.svelte -->
 <script>
-    import { t, tvMode, gamePhase, currentRound, gamePlayers } from '../../../stores.js';
+    import { t, tvMode, gameState, gamePhase, currentRound, gamePlayers } from '../../../stores.js';
+    import { QUESTIONS_PER_ROUND } from '../../../../shared/config.js';
+    import { getFinaleModeMeta } from '../../../../shared/finalRoundModes.js';
     import ArcadeIcon from '../../shared/ArcadeIcon.svelte';
     import PixelAvatar from '../../shared/PixelAvatar.svelte';
 
@@ -8,25 +10,43 @@
 
     $: isBattleGetReady = $gamePhase === 'battle_get_ready';
     $: isVotingGetReady = $gamePhase === 'voting_get_ready';
-    $: titleText = isBattleGetReady
-        ? ($t.battleGetReadyTitle || 'BATTLE INCOMING!')
-        : (isVotingGetReady ? ($t.votingGetReadyTitle || 'GET READY TO VOTE!') : ($t.getReadyTitle || 'GET READY!'));
-    $: phasePillText = isBattleGetReady
-        ? `${($t.round || 'ROUND').toUpperCase()} ${$currentRound || 1} // ${($t.battlePhase || 'BATTLE PHASE').toUpperCase()}`
-        : (isVotingGetReady
-            ? `${($t.round || 'ROUND').toUpperCase()} ${$currentRound || 1} // ${($t.votingPhase || 'VOTING PHASE').toUpperCase()}`
-            : `${($t.round || 'ROUND').toUpperCase()} ${$currentRound || 1} // ${($t.questionPhase || 'QUESTION PHASE').toUpperCase()}`);
-    $: descText = isBattleGetReady
-        ? ($t.battleGetReadySubtitle || "Combine opponents' words to craft the funniest winning punchlines!")
-        : (isVotingGetReady
-            ? ($t.votingGetReadySubtitle || 'Pick the funniest answer on your screen!')
-            : ($t.getReadyDesc || 'Answer funny questions with at least 5 words to build the room word bank!'));
-    $: footerBadge = isBattleGetReady
+    $: isFinalBattleGetReady = isBattleGetReady && ($currentRound || 1) >= QUESTIONS_PER_ROUND.length;
+    $: finaleMeta = isFinalBattleGetReady ? getFinaleModeMeta($gameState?.finalRoundMode || 'movie', $t) : null;
+    $: titleText = isFinalBattleGetReady
+        ? finaleMeta.getReadyTitle
+        : (isBattleGetReady
+            ? ($t.battleGetReadyTitle || 'BATTLE INCOMING!')
+            : (isVotingGetReady ? ($t.votingGetReadyTitle || 'GET READY TO VOTE!') : ($t.getReadyTitle || 'GET READY!')));
+    $: phasePillText = isFinalBattleGetReady
+        ? `${($t.round || 'ROUND').toUpperCase()} ${$currentRound || 3} // ${finaleMeta.getReadyFooter.toUpperCase()}`
+        : (isBattleGetReady
+            ? `${($t.round || 'ROUND').toUpperCase()} ${$currentRound || 1} // ${($t.battlePhase || 'BATTLE PHASE').toUpperCase()}`
+            : (isVotingGetReady
+                ? `${($t.round || 'ROUND').toUpperCase()} ${$currentRound || 1} // ${($t.votingPhase || 'VOTING PHASE').toUpperCase()}`
+                : `${($t.round || 'ROUND').toUpperCase()} ${$currentRound || 1} // ${($t.questionPhase || 'QUESTION PHASE').toUpperCase()}`));
+    $: descText = isFinalBattleGetReady
+        ? finaleMeta.getReadySubtitle
+        : (isBattleGetReady
+            ? ($t.battleGetReadySubtitle || "Combine opponents' words to craft the funniest winning punchlines!")
+            : (isVotingGetReady
+                ? ($t.votingGetReadySubtitle || 'Pick the funniest answer on your screen!')
+                : ($t.getReadyDesc || 'Answer funny questions with at least 5 words to build the room word bank!')));
+    $: footerBadge = isFinalBattleGetReady
         ? ($t.mixingRoomWords || 'MIXING ROOM WORDS...')
-        : (isVotingGetReady ? ($t.voteForBestAnswer || 'VOTE FOR THE BEST ANSWER') : ($t.answerTheQuestions || 'PREPARE TO ANSWER'));
+        : (isBattleGetReady
+            ? ($t.mixingRoomWords || 'MIXING ROOM WORDS...')
+            : (isVotingGetReady ? ($t.voteForBestAnswer || 'VOTE FOR THE BEST ANSWER') : ($t.answerTheQuestions || 'PREPARE TO ANSWER')));
     $: iconName = isBattleGetReady ? 'sword' : (isVotingGetReady ? 'vote' : 'bolt');
-    $: accentBorder = isBattleGetReady ? 'border-fuchsia-500/80' : (isVotingGetReady ? 'border-emerald-400/80' : 'border-cyan-400/80');
-    $: pillColor = isBattleGetReady ? 'bg-fuchsia-950/90 border-fuchsia-400 text-fuchsia-300' : (isVotingGetReady ? 'bg-emerald-950/90 border-emerald-400 text-emerald-300' : 'bg-cyan-950/90 border-cyan-400 text-cyan-300');
+    $: accentBorder = isFinalBattleGetReady
+        ? (finaleMeta?.isProduct ? 'border-amber-400/85' : (finaleMeta?.isNews ? 'border-rose-500/85' : 'border-fuchsia-500/80'))
+        : (isBattleGetReady ? 'border-fuchsia-500/80' : (isVotingGetReady ? 'border-emerald-400/80' : 'border-cyan-400/80'));
+    $: pillColor = isFinalBattleGetReady
+        ? (finaleMeta?.isProduct
+            ? 'bg-amber-950/90 border-amber-400 text-amber-200'
+            : (finaleMeta?.isNews
+                ? 'bg-rose-950/90 border-rose-400 text-rose-200'
+                : 'bg-fuchsia-950/90 border-fuchsia-400 text-fuchsia-300'))
+        : (isBattleGetReady ? 'bg-fuchsia-950/90 border-fuchsia-400 text-fuchsia-300' : (isVotingGetReady ? 'bg-emerald-950/90 border-emerald-400 text-emerald-300' : 'bg-cyan-950/90 border-cyan-400 text-cyan-300'));
 
     $: sortedPlayers = [...$gamePlayers].sort((a, b) => ((b.score || 0) - (a.score || 0)));
     $: maxPlayerScore = Math.max(1, ...sortedPlayers.map(p => Math.round(animatedScores[p.id] ?? p.score ?? 0)));

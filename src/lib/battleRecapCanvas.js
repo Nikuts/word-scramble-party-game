@@ -1,5 +1,6 @@
 // src/lib/battleRecapCanvas.js
 import { TIMEOUT_ANSWER_PLACEHOLDER } from '../../shared/config.js';
+import { getFinaleModeMeta } from '../../shared/finalRoundModes.js';
 import { resolveAvatarSrc } from './utils.js';
 import { formatVotesLabel } from '../ui_text.js';
 
@@ -109,6 +110,18 @@ function buildStyledLines(ctx, battle, competitorId, dict, maxWidth, font, theme
     ctx.font = font;
     const annotated = battle?.annotatedAnswers?.[competitorId];
     const rawAnswer = battle?.answers?.[competitorId];
+    const finaleMeta = getFinaleModeMeta(battle, dict);
+    const labelColor = finaleMeta.isNews ? '#fda4af' : (finaleMeta.isProduct ? theme.accent : theme.primary);
+    const l1PrefixRuns = [{ text: `${finaleMeta.line1ShortLabel}: `, color: labelColor, noSpaceAfter: true }];
+    const l2PrefixRuns = finaleMeta.isProduct
+        ? [
+            { text: `${finaleMeta.line2ShortLabel} `, color: labelColor, noSpaceAfter: true },
+            { text: '★☆☆☆☆', color: theme.accent, noSpaceAfter: true },
+            { text: ': ', color: labelColor, noSpaceAfter: true }
+        ]
+        : [{ text: `${finaleMeta.line2ShortLabel}: `, color: labelColor, noSpaceAfter: true }];
+    const l1PrefixPlain = `${finaleMeta.line1ShortLabel}: `;
+    const l2PrefixPlain = `${finaleMeta.line2ShortLabel}${finaleMeta.isProduct ? ' ★☆☆☆☆' : ''}: `;
 
     const pushTokenStream = (runs, linesOut, prefixRuns = []) => {
         let currentLine = [...prefixRuns];
@@ -136,13 +149,23 @@ function buildStyledLines(ctx, battle, competitorId, dict, maxWidth, font, theme
     if (annotated) {
         const lines = [];
         if (annotated.isFinal) {
-            const titleRuns = (annotated.title || []).map(t => ({ text: t.text, color: getWordAuthorHex(t.authorIndex) }));
-            const tagRuns = (annotated.tagline || []).map(t => ({ text: t.text, color: getWordAuthorHex(t.authorIndex) }));
-            if (titleRuns.length > 0) {
-                pushTokenStream(titleRuns, lines, [{ text: `${dict.title || 'Title'}: `, color: theme.primary, noSpaceAfter: true }]);
-            }
-            if (tagRuns.length > 0) {
-                pushTokenStream(tagRuns, lines, [{ text: `${dict.tagline || 'Tagline'}: `, color: theme.primary, noSpaceAfter: true }]);
+            const rawTitleRuns = (annotated.title || []).map(t => ({ text: t.text, color: getWordAuthorHex(t.authorIndex) }));
+            const rawTagRuns = (annotated.tagline || []).map(t => ({ text: t.text, color: getWordAuthorHex(t.authorIndex) }));
+            if (rawTitleRuns.length > 0 || rawTagRuns.length > 0) {
+                const titleRuns = rawTitleRuns.length > 0 ? rawTitleRuns : [{ text: '...', color: '#94a3b8' }];
+                let tagRuns = rawTagRuns.length > 0 ? rawTagRuns : [{ text: '...', color: '#94a3b8' }];
+                if (finaleMeta.isNews && rawTagRuns.length > 0) {
+                    tagRuns = [
+                        { ...tagRuns[0], text: `“${tagRuns[0].text}` },
+                        ...tagRuns.slice(1)
+                    ];
+                    tagRuns[tagRuns.length - 1] = {
+                        ...tagRuns[tagRuns.length - 1],
+                        text: `${tagRuns[tagRuns.length - 1].text}”`
+                    };
+                }
+                pushTokenStream(titleRuns, lines, l1PrefixRuns);
+                pushTokenStream(tagRuns, lines, l2PrefixRuns);
             }
         } else if (Array.isArray(annotated.words) && annotated.words.length > 0) {
             pushTokenStream(
@@ -157,9 +180,10 @@ function buildStyledLines(ctx, battle, competitorId, dict, maxWidth, font, theme
     if (typeof rawAnswer === 'string') {
         plain = rawAnswer === TIMEOUT_ANSWER_PLACEHOLDER ? `(${dict.noAnswerSubmitted || 'No answer submitted'})` : rawAnswer;
     } else if (rawAnswer && typeof rawAnswer === 'object' && (rawAnswer.title || rawAnswer.tagline)) {
-        const title = rawAnswer.title === TIMEOUT_ANSWER_PLACEHOLDER ? `(${dict.noAnswerSubmitted || 'No answer'})` : (rawAnswer.title || '...');
-        const tagline = (!rawAnswer.tagline || rawAnswer.tagline === TIMEOUT_ANSWER_PLACEHOLDER) ? '...' : rawAnswer.tagline;
-        plain = `${dict.title || 'Title'}: ${title}\n${dict.tagline || 'Tagline'}: ${tagline}`;
+        const title = (!rawAnswer.title || rawAnswer.title === TIMEOUT_ANSWER_PLACEHOLDER) ? '...' : rawAnswer.title;
+        const rawTag = (!rawAnswer.tagline || rawAnswer.tagline === TIMEOUT_ANSWER_PLACEHOLDER) ? '...' : rawAnswer.tagline;
+        const tagline = (finaleMeta.isNews && rawTag !== '...') ? `“${rawTag}”` : rawTag;
+        plain = `${l1PrefixPlain}${title}\n${l2PrefixPlain}${tagline}`;
     } else {
         plain = `(${dict.noAnswerSubmitted || 'No answer submitted'})`;
     }
@@ -377,11 +401,16 @@ export async function renderBattleRecapCanvas({ battle, players = [], gameId = '
 
     // Prompt Header Box with subtle arcade neon glow
     if (isFinalRound) {
+        const finaleMeta = getFinaleModeMeta(battle, dict);
+        const genreLabel = String(battle.genre || battle.formatConfig?.genre || '').toUpperCase();
+        const headerTag = finaleMeta.isNews
+            ? `● ${String(dict.liveBadge || 'LIVE').toUpperCase()} · ${genreLabel}`
+            : genreLabel;
         ctx.font = genreFont;
-        ctx.fillStyle = theme.accent;
+        ctx.fillStyle = finaleMeta.isNews ? '#fda4af' : theme.accent;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(String(battle.genre).toUpperCase(), cardWidth / 2, cursorY + 10);
+        ctx.fillText(headerTag, cardWidth / 2, cursorY + 10);
         cursorY += 26;
     }
 

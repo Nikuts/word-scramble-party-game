@@ -1,0 +1,7 @@
+Generate ${numPrompts} "Cursed Product Pitch" finale prompts (Product Name + 1-Star Review) set in ${theme}.
+Tone: ${toneInstruction}
+
+Rules:
+- `genre`: 1–2 word infomercial or store category (e.g. "TV Infomercial", "Kitchen Curse", "Wellness Scam", "Travel Gadget", "Smart Home").
+- CATEGORY DIVERSITY: Every prompt MUST use a DIFFERENT category.
+- `premise`: MUST be exactly ONE clear, funny, high-concept sentence (8–15 words) describing a bizarre or catastrophically flawed product packed with vivid nouns and verbs players can remix into a Product Name or a 1-Star Review.

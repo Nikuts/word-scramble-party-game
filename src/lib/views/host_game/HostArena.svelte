@@ -1,12 +1,18 @@
 <!-- src/lib/views/host_game/HostArena.svelte -->
 <script>
     import { t, gameState, gamePhase, gamePlayers, currentRound } from '../../../stores.js';
+    import { QUESTIONS_PER_ROUND } from '../../../../shared/config.js';
+    import { getFinaleModeMeta } from '../../../../shared/finalRoundModes.js';
     import PixelAvatar from '../../shared/PixelAvatar.svelte';
     import ArcadeIcon from '../../shared/ArcadeIcon.svelte';
 
     export let animatedScores = {};
 
     $: isQuestion = $gamePhase === 'question';
+    $: isFinalBattleArena = !isQuestion && ($currentRound || 1) >= QUESTIONS_PER_ROUND.length;
+    $: finaleMeta = isFinalBattleArena
+        ? getFinaleModeMeta($gameState?.battleSchedule?.[0] || $gameState?.finalRoundMode || 'movie', $t)
+        : null;
     $: playerCount = $gamePlayers.length;
 
     $: rankByPlayerId = [...$gamePlayers]
@@ -29,7 +35,7 @@
     <h1 class="font-display text-sm sm:text-lg lg:text-xl 2xl:text-2xl text-white tracking-wider uppercase m-0">
         {($t.round || 'ROUND').toUpperCase()} {$currentRound || 1} // {isQuestion
             ? ($t.questionPhase || 'ANSWERING QUESTIONS').toUpperCase()
-            : ($currentRound === 3 ? ($t.finalRound || 'FINAL BATTLE').toUpperCase() : ($t.battlePhase || 'ASSEMBLING BATTLE PUNCHLINES').toUpperCase())}
+            : (isFinalBattleArena ? finaleMeta.crestLabel.toUpperCase() : ($t.battlePhase || 'ASSEMBLING BATTLE PUNCHLINES').toUpperCase())}
     </h1>
 
     <span class="cut-sm px-3.5 sm:px-4 py-1 sm:py-1.5 bg-emerald-950/60 border border-emerald-400 text-emerald-300 font-display text-xs sm:text-sm 2xl:text-base tracking-widest uppercase">

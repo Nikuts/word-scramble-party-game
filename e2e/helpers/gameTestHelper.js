@@ -167,8 +167,8 @@ export async function submitFinalBattleAnswer(page) {
         }
     }
 
-    // 2. Switch to Tagline
-    const taglineBox = page.locator('[aria-label="Select Movie Tagline for adding words"]');
+    // 2. Switch to Line 2 (Tagline / 1-Star Review / Eyewitness Quote)
+    const taglineBox = page.locator('[data-testid="final-line-tagline"], [aria-label="Select Movie Tagline for adding words"]').first();
     if (await taglineBox.isVisible()) {
         await taglineBox.click();
         await page.waitForTimeout(100);

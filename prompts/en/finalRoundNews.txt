@@ -1,0 +1,7 @@
+Generate ${numPrompts} "Breaking News Broadcast" finale prompts (Breaking Headline + Eyewitness Quote) set in ${theme}.
+Tone: ${toneInstruction}
+
+Rules:
+- `genre`: 1–2 word TV news desk tag (e.g. "LOCAL ALERT", "TRAFFIC DESK", "WEATHER WATCH", "SCIENCE BEAT", "CITY HALL").
+- DESK DIVERSITY: Every prompt MUST use a DIFFERENT news desk tag.
+- `premise`: MUST be exactly ONE clear, funny, high-concept sentence (8–15 words) describing an absurd breaking news incident packed with vivid nouns and verbs players can remix into a Breaking Headline or an Eyewitness Quote.

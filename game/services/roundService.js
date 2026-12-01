@@ -4,13 +4,47 @@ import * as manager from '../manager.js';
 import * as timerService from './timerService.js';
 import * as gameService from './gameService.js';
 import { FALLBACK_CONTENT, FALLBACK_WORDS } from '../fallback/index.js';
+import { FINAL_ROUND_MODES, selectNextFinalRoundMode, getAvoidFinalPromptsForMode } from '../../shared/finalRoundModes.js';
 import {
     QUESTIONS_PER_ROUND,
     GET_READY_SECONDS,
     SECONDS_PER_QUESTION,
     SLOWPOKE_GET_READY_SECONDS,
-    SLOWPOKE_SECONDS_PER_QUESTION
+    SLOWPOKE_SECONDS_PER_QUESTION,
+    QUESTION_FINAL_SYNC_GRACE_MS
 } from '../../src/lib/config.js';
+
+export function ensureFinalRoundMode(game, rng = Math.random) {
+    if (!game) return 'movie';
+    if (FINAL_ROUND_MODES.includes(game.finalRoundMode)) {
+        return game.finalRoundMode;
+    }
+    const { mode } = selectNextFinalRoundMode(
+        game.usedFinalRoundModes || [],
+        game.lastFinalRoundMode || null,
+        rng
+    );
+    game.finalRoundMode = mode;
+    return mode;
+}
+
+export function commitFinalRoundMode(game, rng = Math.random) {
+    if (!game) return 'movie';
+    const mode = ensureFinalRoundMode(game, rng);
+    if (game.finalRoundModeCommitted === mode) {
+        return mode;
+    }
+    const prevUsed = Array.isArray(game.usedFinalRoundModes)
+        ? game.usedFinalRoundModes.filter(m => FINAL_ROUND_MODES.includes(m))
+        : [];
+    const allPlayedBefore = FINAL_ROUND_MODES.every(m => prevUsed.includes(m));
+    game.usedFinalRoundModes = allPlayedBefore
+        ? [mode]
+        : (prevUsed.includes(mode) ? prevUsed : [...prevUsed, mode]);
+    game.lastFinalRoundMode = mode;
+    game.finalRoundModeCommitted = mode;
+    return mode;
+}
 
 export function getFallbackRoundData(language, usedThemes = []) {
     const fallbackSet = FALLBACK_CONTENT[language] || FALLBACK_CONTENT.en;
@@ -81,8 +115,9 @@ export function prefetchNextRoundData(game) {
     })();
     game.prefetchedRoundPromise = roundPromise;
 
-    // If next round is final round, also prefetch final round movie battle prompts in background!
+    // If next round is final round, pick and lock finale mode early and prefetch prompts in background!
     if (isNextFinalRound && !game.prefetchedFinalRoundPrompts && !game.prefetchedFinalRoundPromise) {
+        const finaleMode = ensureFinalRoundMode(game);
         const finalPromise = (async () => {
             try {
                 const { generateBattlePairings } = await import('./battleService.js');
@@ -98,15 +133,17 @@ export function prefetchNextRoundData(game) {
                     numFinalPromptsNeeded,
                     game.is18PlusMode,
                     game.sillyMode,
-                    (game.usedFinalPrompts || []).slice(-12)
+                    getAvoidFinalPromptsForMode(game.usedFinalPrompts, finaleMode, 12),
+                    finaleMode
                 );
                 if (finalPrompts && (game.gameInstanceId || 1) === expectedInstanceId && game.phase !== 'lobby' && game.theme === expectedTheme) {
                     game.prefetchedFinalRoundPrompts = finalPrompts;
-                    console.log(`[Game ${game.id}] ✅ Pre-fetch completed for Final Round Movie Prompts`);
+                    game.prefetchedFinalRoundMode = finaleMode;
+                    console.log(`[Game ${game.id}] ✅ Pre-fetch completed for Final Round (${finaleMode}) Prompts`);
                     return finalPrompts;
                 }
             } catch (err) {
-                console.warn(`[Game ${game.id}] Background prefetch for Final Round Movie Prompts failed:`, err);
+                console.warn(`[Game ${game.id}] Background prefetch for Final Round (${finaleMode}) Prompts failed:`, err);
             } finally {
                 if (game.prefetchedFinalRoundPromise === finalPromise) {
                     game.prefetchedFinalRoundPromise = null;
@@ -373,9 +410,8 @@ export function finalizeMissingQuestionAnswers(game) {
 }
 
 export async function expireQuestionPhase(io, game) {
-    finalizeMissingQuestionAnswers(game);
     const { prepareBattlePhase } = await import('./battleService.js');
-    await prepareBattlePhase(io, game);
+    await prepareBattlePhase(io, game, { graceFlushMs: QUESTION_FINAL_SYNC_GRACE_MS });
 }
 
 export function startQuestionPhase(io, game, numQuestionsPerPlayer) {

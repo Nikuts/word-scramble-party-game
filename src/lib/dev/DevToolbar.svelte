@@ -10,6 +10,8 @@
     export let playerIndex = 0;
     export let isTvMode = false;
     export let colorTheme = 'arcade';
+    export let finaleMode = 'movie';
+    export let forceFinale = false;
     export let hideToolbar = false;
 
     const dispatch = createEventDispatcher();
@@ -19,14 +21,17 @@
         { id: 'player_lobby', label: '📱 Player Lobby', category: 'Player' },
         { id: 'player_avatar', label: '📱 Avatar Select & Profile', category: 'Player' },
         { id: 'player_question', label: '📱 Question Answering', category: 'Player' },
+        { id: 'player_battle_get_ready', label: '📱 Battle: Get Ready Splash', category: 'Player' },
         { id: 'player_battle_single', label: '📱 Battle: Single Line', category: 'Player' },
-        { id: 'player_battle_movie', label: '📱 Battle: Movie 2-Part', category: 'Player' },
+        { id: 'player_battle_movie', label: '📱 Battle: Finale 2-Part', category: 'Player' },
         { id: 'player_voting', label: '📱 Voting (3-Way)', category: 'Player' },
         { id: 'player_reveal', label: '📱 Battle Winner Reveal', category: 'Player' },
         { id: 'player_results', label: '📱 Player Final Results', category: 'Player' },
         { id: 'player_history', label: '📱 Battle History Recap', category: 'Player' },
         { id: 'host_lobby', label: '📺 Host Lobby (QR & Grid)', category: 'Host' },
+        { id: 'host_get_ready', label: '📺 Host Finale Get Ready', category: 'Host' },
         { id: 'host_question', label: '📺 Host Question Arena', category: 'Host' },
+        { id: 'host_answering', label: '📺 Host Battle Answering', category: 'Host' },
         { id: 'host_voting', label: '📺 Host Voting Brawl (3-Way)', category: 'Host' },
         { id: 'host_reveal', label: '📺 Host Reveal & Royalties', category: 'Host' },
         { id: 'host_podium', label: '📺 Host Winner Podium', category: 'Host' },
@@ -232,6 +237,37 @@
                     >
                         <span>📺</span>
                         <span>{isTvMode ? 'ON' : 'OFF'}</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Round 3 Finale Format Selector -->
+            <div class="border-t border-gray-800 pt-1.5">
+                <span class="block text-[10px] uppercase tracking-wider text-gray-400 mb-1">Round 3 Finale Mode</span>
+                <div class="grid grid-cols-4 gap-1">
+                    <button
+                        class="py-1 text-center font-bold rounded text-[10px] {!forceFinale && activeScreen !== 'player_battle_movie' && activeScreen !== 'host_get_ready' ? 'bg-cyan-600 text-white' : 'bg-gray-900 text-gray-400 border border-gray-800'}"
+                        on:click={() => { forceFinale = false; dispatch('changeFinaleMode', 'none'); }}
+                    >
+                        Normal
+                    </button>
+                    <button
+                        class="py-1 text-center font-bold rounded text-[10px] {(forceFinale || activeScreen === 'player_battle_movie' || activeScreen === 'host_get_ready') && finaleMode === 'movie' ? 'bg-fuchsia-600 text-white' : 'bg-gray-900 text-gray-400 border border-gray-800'}"
+                        on:click={() => { forceFinale = true; finaleMode = 'movie'; dispatch('changeFinaleMode', 'movie'); }}
+                    >
+                        🎬 Movie
+                    </button>
+                    <button
+                        class="py-1 text-center font-bold rounded text-[10px] {(forceFinale || activeScreen === 'player_battle_movie' || activeScreen === 'host_get_ready') && finaleMode === 'product' ? 'bg-amber-600 text-white' : 'bg-gray-900 text-gray-400 border border-gray-800'}"
+                        on:click={() => { forceFinale = true; finaleMode = 'product'; dispatch('changeFinaleMode', 'product'); }}
+                    >
+                        📦 Product
+                    </button>
+                    <button
+                        class="py-1 text-center font-bold rounded text-[10px] {(forceFinale || activeScreen === 'player_battle_movie' || activeScreen === 'host_get_ready') && finaleMode === 'news' ? 'bg-rose-600 text-white' : 'bg-gray-900 text-gray-400 border border-gray-800'}"
+                        on:click={() => { forceFinale = true; finaleMode = 'news'; dispatch('changeFinaleMode', 'news'); }}
+                    >
+                        📰 News
                     </button>
                 </div>
             </div>

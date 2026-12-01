@@ -5,6 +5,7 @@
     import ArcadeIcon from '../../shared/ArcadeIcon.svelte';
     import SvgReactionButtons from '../../shared/SvgReactionButtons.svelte';
     import { TIMEOUT_ANSWER_PLACEHOLDER } from '../../../../shared/config.js';
+    import { getFinaleModeMeta } from '../../../../shared/finalRoundModes.js';
 
     export let timer;
     export let battle;
@@ -12,6 +13,8 @@
     export let gameId;
     export let players = [];
 
+    $: isFinalRound = Boolean(battle && (battle.genre || battle.formatConfig?.formatType === 'multi_line'));
+    $: finaleMeta = isFinalRound ? getFinaleModeMeta(battle, $t) : null;
     $: isCompetitor = Boolean(battle && (battle.isCompetitor !== undefined ? battle.isCompetitor : battle.competitors?.includes(player?.id)));
     $: hasVoted = Boolean(battle && (battle.hasVoted !== undefined ? battle.hasVoted : Boolean(battle.votes?.[player?.id])));
     $: isMyTurnToVote = Boolean(battle && !isCompetitor && !hasVoted);
@@ -36,7 +39,7 @@
         });
     }
 
-    function renderAnswer(answer) {
+    function renderAnswer(answer, meta = null) {
         if (typeof answer === 'string') {
             if (answer === TIMEOUT_ANSWER_PLACEHOLDER) return `(${$t.noAnswerSubmitted})`;
             return answer;
@@ -46,7 +49,9 @@
             let tagline = (answer.tagline || '...').trim();
             if (title === TIMEOUT_ANSWER_PLACEHOLDER) title = `(${$t.noAnswerSubmitted})`;
             if (tagline === TIMEOUT_ANSWER_PLACEHOLDER || tagline === '') tagline = '...';
-            return `"${title}"\n${tagline}`;
+            const l1 = meta?.line1ShortLabel || ($t.title || 'Title');
+            const l2 = meta?.line2ShortLabel || ($t.tagline || 'Tagline');
+            return `${l1}: ${title}\n${l2}: ${tagline}`;
         }
         return `(${$t.noAnswerSubmitted})`;
     }
@@ -75,17 +80,19 @@
         <SevenSegmentDisplay time={timer} showLabel={false} size="sm" />
     </header>
 
-    {#if battle && (battle.prompt || battle.premise)}
-        {@const isFinalRound = !!battle.genre}
-        <div class="bg-[#131126] border border-[#332e59] cut-md p-2.5 sm:p-3 mb-2 text-center flex-shrink-0 max-h-24 overflow-y-auto">
-            <span class="text-[11px] font-display text-cyan-300 uppercase tracking-widest block mb-0.5">
-                {isFinalRound ? ($t.moviePitch || 'MOVIE PREMISE') : ($t.battlePrompt || 'BATTLE PROMPT')}
+    {#if battle && (battle.prompt || battle.premise || battle.formatConfig?.premise)}
+        <div class="bg-[#131126] border border-[#332e59] cut-md p-2.5 sm:p-3 mb-2 text-center flex-shrink-0 max-h-32 overflow-y-auto">
+            <span class="text-[11px] font-display {finaleMeta?.isNews ? 'text-rose-300' : (finaleMeta?.isProduct ? 'text-amber-300' : 'text-cyan-300')} uppercase tracking-widest inline-flex items-center justify-center gap-1.5 mb-0.5">
+                {#if finaleMeta?.isNews}
+                    <span class="px-1.5 py-0.5 bg-rose-600 text-white text-[9px] leading-none cut-sm">● {$t.liveBadge || 'LIVE'}</span>
+                {/if}
+                <span>{isFinalRound ? finaleMeta.votingPromptHeaderLabel : ($t.battlePrompt || 'BATTLE PROMPT')}</span>
             </span>
-            {#if isFinalRound && battle.genre}
-                <p class="text-xs font-display text-amber-300 uppercase tracking-wider mb-0.5">{battle.genre}</p>
+            {#if isFinalRound && (battle.genre || battle.formatConfig?.genre)}
+                <p class="text-xs font-display text-amber-300 uppercase tracking-wider mb-0.5">{battle.genre || battle.formatConfig?.genre}</p>
             {/if}
             <p class="text-sm sm:text-base font-bold text-slate-100 leading-snug break-words">
-                {isFinalRound ? (battle.premise || battle.prompt) : battle.prompt}
+                {isFinalRound ? (battle.premise || battle.formatConfig?.premise || battle.prompt) : battle.prompt}
             </p>
         </div>
     {/if}
@@ -96,7 +103,8 @@
             <div class="{votingOptions.length <= 3 ? 'my-auto' : ''} grid grid-cols-1 md:grid-cols-2 gap-3.5">
                 {#each votingOptions as opt, i (opt.optionId)}
                     {@const style = cardStyles[i % cardStyles.length]}
-                    {@const answer = renderAnswer(opt.answer)}
+                    {@const isObjAnswer = typeof opt.answer === 'object' && opt.answer !== null && (opt.answer.title || opt.answer.tagline)}
+                    {@const answer = renderAnswer(opt.answer, finaleMeta)}
 
                     <div class="bg-[#131126] border-2 {style.cardBorder} cut-md p-4 sm:p-5 flex flex-col justify-between">
                         <div>
@@ -105,9 +113,26 @@
                                     {$t[`answer${['A','B','C','D'][i]}`] || style.label}
                                 </span>
                             </div>
-                            <p class="text-base sm:text-lg font-bold text-slate-100 whitespace-pre-wrap break-words leading-relaxed min-h-[4.25rem] flex items-center justify-center text-center bg-[#070610] p-3.5 cut-sm border border-[#332e59]">
-                                {answer}
-                            </p>
+                            {#if isObjAnswer}
+                                {@const fTitle = (opt.answer.title === TIMEOUT_ANSWER_PLACEHOLDER || !opt.answer.title) ? `(${$t.noAnswerSubmitted})` : opt.answer.title.trim()}
+                                {@const fTagline = (opt.answer.tagline === TIMEOUT_ANSWER_PLACEHOLDER || !opt.answer.tagline?.trim()) ? '...' : opt.answer.tagline.trim()}
+                                <div class="text-left text-base sm:text-lg font-bold text-slate-100 break-words leading-relaxed min-h-[4.25rem] flex flex-col justify-center gap-1.5 bg-[#070610] p-3.5 cut-sm border border-[#332e59]">
+                                    <div>
+                                        <span class="font-display {finaleMeta?.isNews ? 'text-rose-300' : (finaleMeta?.isProduct ? 'text-amber-300' : 'text-cyan-300')} mr-1.5 text-xs uppercase">{finaleMeta?.line1ShortLabel || ($t.title || 'Title')}:</span>
+                                        <span>{fTitle}</span>
+                                    </div>
+                                    <div>
+                                        <span class="font-display {finaleMeta?.isNews ? 'text-rose-300' : (finaleMeta?.isProduct ? 'text-amber-300' : 'text-cyan-300')} mr-1.5 text-xs uppercase">
+                                            {finaleMeta?.line2ShortLabel || ($t.tagline || 'Tagline')}{#if finaleMeta?.isProduct}<span class="text-amber-300 tracking-tighter ml-1.5">★☆☆☆☆</span>{/if}:
+                                        </span>
+                                        <span class="{finaleMeta?.isNews ? 'italic text-cyan-100' : ''}">{finaleMeta?.isNews ? `“${fTagline}”` : fTagline}</span>
+                                    </div>
+                                </div>
+                            {:else}
+                                <p class="text-base sm:text-lg font-bold text-slate-100 whitespace-pre-wrap break-words leading-relaxed min-h-[4.25rem] flex items-center justify-center text-center bg-[#070610] p-3.5 cut-sm border border-[#332e59]">
+                                    {answer}
+                                </p>
+                            {/if}
                         </div>
 
                         <button
@@ -156,7 +181,7 @@
                                     {$t[`answer${['A','B','C','D'][i]}`] || style.label}
                                 </span>
                                 <p class="text-xs sm:text-sm text-slate-200 whitespace-pre-wrap break-words leading-snug">
-                                    {renderAnswer(opt.answer)}
+                                    {renderAnswer(opt.answer, finaleMeta)}
                                 </p>
                             </div>
                         {/each}

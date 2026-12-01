@@ -5,6 +5,7 @@
     import ArcadeIcon from '../../shared/ArcadeIcon.svelte';
     import { renderBattleRecapCanvas, getWordAuthorHex } from '../../battleRecapCanvas.js';
     import { TIMEOUT_ANSWER_PLACEHOLDER } from '../../../../shared/config.js';
+    import { getFinaleModeMeta } from '../../../../shared/finalRoundModes.js';
 
     export let game;
     export let player = undefined;
@@ -36,7 +37,7 @@
         return Object.values(battle?.votes || {}).filter(v => v === competitorId).length;
     }
 
-    function renderAnswer(answer) {
+    function renderAnswer(answer, finaleMeta = null) {
         if (typeof answer === 'string') {
             if (answer === TIMEOUT_ANSWER_PLACEHOLDER) return `(${$t.noAnswerSubmitted})`;
             return answer;
@@ -46,7 +47,9 @@
             let tagline = (answer.tagline || '...').trim();
             if (title === TIMEOUT_ANSWER_PLACEHOLDER) title = `(${$t.noAnswerSubmitted})`;
             if (tagline === TIMEOUT_ANSWER_PLACEHOLDER || tagline === '') tagline = '...';
-            return `${$t.title || 'Title'}: ${title}\n${$t.tagline || 'Tagline'}: ${tagline}`;
+            const l1 = finaleMeta?.line1ShortLabel || ($t.title || 'Title');
+            const l2 = finaleMeta?.line2ShortLabel || ($t.tagline || 'Tagline');
+            return `${l1}: ${title}\n${l2}: ${tagline}`;
         }
         return `(${$t.noAnswerSubmitted})`;
     }
@@ -137,7 +140,8 @@
     <div class="space-y-4 sm:space-y-5 pb-8">
         {#each filteredHistory as battle, idx (battle.id)}
             {@const winnerId = battle.winnerId}
-            {@const isFinalRound = !!battle.genre}
+            {@const isFinalRound = Boolean(battle.genre || battle.formatConfig?.formatType === 'multi_line')}
+            {@const finaleMeta = isFinalRound ? getFinaleModeMeta(battle, $t) : null}
             {@const cardId = `battle-card-${battle.id}`}
             {@const roundLabel = getBattleRoundBadge(battle, allHistory.indexOf(battle) >= 0 ? allHistory.indexOf(battle) : idx)}
 
@@ -146,12 +150,17 @@
                     <span class="cut-sm px-2 py-0.5 bg-[#0a0914] border border-cyan-500/60 text-cyan-300 font-display text-[10px] sm:text-xs uppercase tracking-wider">
                         {roundLabel}
                     </span>
+                    {#if finaleMeta}
+                        <span class="cut-sm px-2 py-0.5 bg-[#0a0914] border {finaleMeta.isNews ? 'border-rose-400/70 text-rose-300' : (finaleMeta.isProduct ? 'border-amber-400/70 text-amber-200' : 'border-fuchsia-400/70 text-fuchsia-300')} font-display text-[10px] uppercase tracking-wider">
+                            {#if finaleMeta.isNews}● {/if}{finaleMeta.crestLabel}
+                        </span>
+                    {/if}
                 </div>
 
                 {#if isFinalRound}
                     <div class="text-slate-200 text-sm sm:text-base leading-snug text-center mb-3 p-2.5 cut-sm bg-[#0a0914] border border-[#332e59]">
-                        <p class="mb-0.5 text-primary font-display text-xs sm:text-sm">{battle.genre}</p>
-                        <p class="text-sm sm:text-base break-words">{battle.premise}</p>
+                        <p class="mb-0.5 {finaleMeta?.isNews ? 'text-rose-300' : 'text-primary'} font-display text-xs sm:text-sm">{battle.genre || battle.formatConfig?.genre}</p>
+                        <p class="text-sm sm:text-base break-words">{battle.premise || battle.formatConfig?.premise}</p>
                     </div>
                 {:else}
                     <h3 class="font-display text-sm sm:text-lg text-primary text-center mb-3 break-words leading-snug">{battle.prompt}</h3>
@@ -186,20 +195,32 @@
 
                                 <div class="text-sm sm:text-base min-h-[2.75rem] bg-[#131126] border border-[#332e59] cut-sm p-2.5 whitespace-pre-wrap break-words leading-snug">
                                     {#if annotated?.isFinal}
+                                        {@const hasTitleTokens = Array.isArray(annotated.title) && annotated.title.length > 0}
+                                        {@const hasTagTokens = Array.isArray(annotated.tagline) && annotated.tagline.length > 0}
                                         <div class="space-y-1">
                                             <div>
-                                                <span class="font-display text-primary text-xs mr-1">{$t.title || 'Title'}:</span>
-                                                {#each annotated.title || [] as tok, ti}{#if ti > 0 && !/^[.,!?:;…]+$/.test(tok.text)}{' '}{/if}<span style="color: {getWordAuthorHex(tok.authorIndex)};" class="font-bold">{tok.text}</span>{/each}
+                                                <span class="font-display {finaleMeta?.isNews ? 'text-rose-300' : (finaleMeta?.isProduct ? 'text-amber-300' : 'text-primary')} text-xs mr-1">{finaleMeta?.line1ShortLabel || ($t.title || 'Title')}:</span>
+                                                {#if hasTitleTokens}
+                                                    {#each annotated.title as tok, ti}{#if ti > 0 && !/^[.,!?:;…]+$/.test(tok.text)}{' '}{/if}<span style="color: {getWordAuthorHex(tok.authorIndex)};" class="font-bold">{tok.text}</span>{/each}
+                                                {:else}
+                                                    <span class="text-slate-400">...</span>
+                                                {/if}
                                             </div>
                                             <div>
-                                                <span class="font-display text-primary text-xs mr-1">{$t.tagline || 'Tagline'}:</span>
-                                                {#each annotated.tagline || [] as tok, ti}{#if ti > 0 && !/^[.,!?:;…]+$/.test(tok.text)}{' '}{/if}<span style="color: {getWordAuthorHex(tok.authorIndex)};" class="font-bold">{tok.text}</span>{/each}
+                                                <span class="font-display {finaleMeta?.isNews ? 'text-rose-300' : (finaleMeta?.isProduct ? 'text-amber-300' : 'text-primary')} text-xs mr-1">
+                                                    {finaleMeta?.line2ShortLabel || ($t.tagline || 'Tagline')}{#if finaleMeta?.isProduct}<span class="text-amber-300 tracking-tighter ml-1">★☆☆☆☆</span>{/if}:
+                                                </span>
+                                                {#if hasTagTokens}
+                                                    <span class="{finaleMeta?.isNews ? 'italic' : ''}">{#if finaleMeta?.isNews}“{/if}{#each annotated.tagline as tok, ti}{#if ti > 0 && !/^[.,!?:;…]+$/.test(tok.text)}{' '}{/if}<span style="color: {getWordAuthorHex(tok.authorIndex)};" class="font-bold">{tok.text}</span>{/each}{#if finaleMeta?.isNews}”{/if}</span>
+                                                {:else}
+                                                    <span class="text-slate-400">...</span>
+                                                {/if}
                                             </div>
                                         </div>
                                     {:else if annotated?.words?.length > 0}
                                         {#each annotated.words as tok, ti}{#if ti > 0 && !/^[.,!?:;…]+$/.test(tok.text)}{' '}{/if}<span style="color: {getWordAuthorHex(tok.authorIndex)};" class="font-bold">{tok.text}</span>{/each}
                                     {:else}
-                                        {renderAnswer(battle.answers[competitor.id])}
+                                        {renderAnswer(battle.answers[competitor.id], finaleMeta)}
                                     {/if}
                                 </div>
 

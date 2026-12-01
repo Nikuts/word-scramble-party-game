@@ -3,6 +3,9 @@ import {
     FALLBACK_CONTENT, 
     FALLBACK_WORDS, 
     FALLBACK_FINAL_ROUND_PROMPTS,
+    FALLBACK_FINAL_ROUND_PRODUCT_PROMPTS,
+    FALLBACK_FINAL_ROUND_NEWS_PROMPTS,
+    FALLBACK_FINAL_ROUND_PROMPTS_BY_MODE,
     getFallbackFinalRoundPrompts 
 } from '../game/fallback/index.js';
 import { getFallbackRoundData } from '../game/services/roundService.js';
@@ -125,6 +128,36 @@ describe('Fallback Content & Bilingual Data (game/fallback/)', () => {
             expect(uaPrompts).toHaveLength(5);
             expect(uaPrompts[0].genre).toBeDefined();
             expect(uaPrompts[0].premise).toBeDefined();
+        });
+
+        it('should provide bilingual product pitch and breaking news fallback prompts adhering to constraints', () => {
+            const pools = [
+                ['product', FALLBACK_FINAL_ROUND_PRODUCT_PROMPTS],
+                ['news', FALLBACK_FINAL_ROUND_NEWS_PROMPTS]
+            ];
+            for (const [mode, pool] of pools) {
+                expect(FALLBACK_FINAL_ROUND_PROMPTS_BY_MODE[mode]).toBe(pool);
+                ['en', 'uk', 'ua'].forEach(lang => {
+                    const prompts = pool[lang];
+                    expect(prompts).toBeDefined();
+                    expect(prompts.length).toBeGreaterThanOrEqual(15);
+
+                    prompts.forEach(item => {
+                        expect(item.genre).toBeTypeOf('string');
+                        expect(item.genre.length).toBeGreaterThan(0);
+                        expect(item.genre.split(/\s+/).filter(Boolean).length).toBeLessThanOrEqual(3);
+
+                        expect(item.premise).toBeTypeOf('string');
+                        expect(item.premise.length).toBeGreaterThan(15);
+                        const words = item.premise.split(/\s+/).filter(Boolean);
+                        expect(words.length).toBeLessThanOrEqual(20);
+                    });
+
+                    const picked = getFallbackFinalRoundPrompts(lang, 4, [], mode);
+                    expect(picked).toHaveLength(4);
+                    expect(pool[lang]).toContainEqual(picked[0]);
+                });
+            }
         });
     });
 

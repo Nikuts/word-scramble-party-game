@@ -10,6 +10,13 @@ import * as timerService from './timerService.js';
 import * as manager from '../manager.js';
 import * as roundService from './roundService.js';
 import { generateWordBanksDirectly, isStopwordOrConnector } from './wordBankEngine.js';
+import {
+    normalizeFinaleMode,
+    getFinaleModeMeta,
+    formatUsedFinalPromptKey,
+    isFinalPromptUsed,
+    getAvoidFinalPromptsForMode
+} from '../../shared/finalRoundModes.js';
 
 import {
     TIMEOUT_ANSWER_PLACEHOLDER,
@@ -424,7 +431,7 @@ export function generateBattlePairings(playerIds, roundNumber = 1, pairHistory =
     return pairs;
 }
 
-export function generateBattleSchedule(game, prompts, isFinalRound = false) {
+export function generateBattleSchedule(game, prompts, isFinalRound = false, finaleMode = null) {
     const playersInRound = game.players.filter(p => p.id in game.playerAnswers);
     if (playersInRound.length < 2) {
         game.battleSchedule = [];
@@ -434,6 +441,11 @@ export function generateBattleSchedule(game, prompts, isFinalRound = false) {
     if (!game.pairHistory) {
         game.pairHistory = {};
     }
+
+    const activeFinaleMode = isFinalRound
+        ? normalizeFinaleMode(finaleMode || game.finalRoundMode || 'movie')
+        : null;
+    const finaleMeta = isFinalRound ? getFinaleModeMeta(activeFinaleMode) : null;
 
     const playerIds = playersInRound.map(p => p.id);
     const battleGroups = generateBattlePairings(playerIds, game.currentRound || 1, game.pairHistory);
@@ -458,8 +470,10 @@ export function generateBattleSchedule(game, prompts, isFinalRound = false) {
     const rawPrompts = helpers.shuffleArray([...(prompts || [])]);
     const unseenPrompts = rawPrompts.filter(p => {
         if (!p) return false;
-        const key = isFinalRound ? `${p.genre || ''}:${p.premise || ''}` : String(p);
-        return isFinalRound ? !usedFinalSet.has(key) : !usedBattleSet.has(key);
+        if (isFinalRound) {
+            return !isFinalPromptUsed(usedFinalSet, activeFinaleMode, p.genre, p.premise);
+        }
+        return !usedBattleSet.has(String(p));
     });
     const seenPrompts = rawPrompts.filter(p => p && !unseenPrompts.includes(p));
     // Pop from end, so put unseenPrompts at the end of shuffledPrompts
@@ -470,8 +484,8 @@ export function generateBattleSchedule(game, prompts, isFinalRound = false) {
     game.battleSchedule = battleGroups.map((group, index) => {
         const promptData = shuffledPrompts.pop() || (isFinalRound ? { genre: 'Action', premise: `A secret agent teams up with their talking cat.` } : `Creative battle! #${index + 1}`);
         if (isFinalRound && promptData) {
-            const key = `${promptData.genre || ''}:${promptData.premise || ''}`;
-            if (!usedFinalSet.has(key)) {
+            const key = formatUsedFinalPromptKey(activeFinaleMode, promptData.genre, promptData.premise);
+            if (!isFinalPromptUsed(usedFinalSet, activeFinaleMode, promptData.genre, promptData.premise)) {
                 usedFinalSet.add(key);
                 game.usedFinalPrompts.push(key);
             }
@@ -486,11 +500,12 @@ export function generateBattleSchedule(game, prompts, isFinalRound = false) {
         const formatConfig = isFinalRound
             ? {
                 formatType: 'multi_line',
+                finaleMode: activeFinaleMode,
                 genre: promptData.genre,
                 premise: promptData.premise,
                 lines: [
-                    { id: 'title', label: 'Movie Title', placeholder: 'Build Movie Title' },
-                    { id: 'tagline', label: 'Tagline', placeholder: 'Build Tagline' }
+                    { id: 'title', label: finaleMeta.line1Label, placeholder: finaleMeta.line1Placeholder },
+                    { id: 'tagline', label: finaleMeta.line2Label, placeholder: finaleMeta.line2Placeholder }
                 ]
             }
             : {
@@ -506,6 +521,7 @@ export function generateBattleSchedule(game, prompts, isFinalRound = false) {
             competitors: group,
             optionOrder: helpers.shuffleArray([...group]),
             formatConfig,
+            ...(isFinalRound ? { finaleMode: activeFinaleMode } : {}),
             prompt: isFinalRound ? `${promptData.genre}: ${promptData.premise}` : promptData,
             genre: isFinalRound ? promptData.genre : null,
             premise: isFinalRound ? promptData.premise : null,
@@ -716,15 +732,20 @@ export function resolveBattleSubmission(game, battle, playerId, submissionPayloa
     return null;
 }
 
-export async function prepareBattlePhase(io, game) {
+export async function prepareBattlePhase(io, game, { graceFlushMs = 0 } = {}) {
     if (!game || game.phase !== 'question') return;
 
     console.log(`[Game ${game.id}] Preparing Battle Phase.`);
     const expectedInstanceId = game.gameInstanceId || 1;
+    const effectiveGraceMs = Math.max(0, Number(graceFlushMs) || 0);
     game.phase = 'preparing_battles';
+    game.acceptingLateQuestionPartials = effectiveGraceMs > 0;
     helpers.broadcastGameState(io, game.id);
     timerService.clearPhaseTimer(game);
-    roundService.finalizeMissingQuestionAnswers(game);
+
+    const gracePromise = effectiveGraceMs > 0
+        ? new Promise(resolve => setTimeout(resolve, effectiveGraceMs))
+        : null;
 
     const isFinalRound = game.currentRound === QUESTIONS_PER_ROUND.length;
     const playersInRound = game.players.filter(p => p.id in game.playerAnswers);
@@ -733,63 +754,81 @@ export async function prepareBattlePhase(io, game) {
     const numBattles = battleGroups.length || game.players.length;
 
     let promptsForThisRound = [];
-    
-    if (isFinalRound) {
-        if (!game.prefetchedFinalRoundPrompts && game.prefetchedFinalRoundPromise) {
-            try {
-                await game.prefetchedFinalRoundPromise;
-            } catch (e) {
-                console.warn(`[Game ${game.id}] Final round prefetch promise rejected:`, e);
+    let activeFinaleMode = null;
+
+    try {
+        if (isFinalRound) {
+            activeFinaleMode = roundService.commitFinalRoundMode(game);
+            if (!game.prefetchedFinalRoundPrompts && game.prefetchedFinalRoundPromise) {
+                try {
+                    await game.prefetchedFinalRoundPromise;
+                } catch (e) {
+                    console.warn(`[Game ${game.id}] Final round prefetch promise rejected:`, e);
+                }
+                game.prefetchedFinalRoundPromise = null;
             }
-            game.prefetchedFinalRoundPromise = null;
-        }
-        const usedFinalSet = new Set(game.usedFinalPrompts || []);
-        if (game.prefetchedFinalRoundPrompts && game.prefetchedFinalRoundPrompts.length >= numBattles) {
-            console.log(`[Game ${game.id}] ⚡ Using pre-fetched Final Round Movie Prompts!`);
-            promptsForThisRound = game.prefetchedFinalRoundPrompts.filter(
-                p => p && !usedFinalSet.has(`${p.genre || ''}:${p.premise || ''}`)
-            );
-            game.prefetchedFinalRoundPrompts = null;
-            game.prefetchedFinalRoundPromise = null;
-        } else {
-            const finalPrompts = await generateFinalRoundData(
-                game.theme,
-                game.language,
-                numBattles,
-                game.is18PlusMode,
-                game.sillyMode,
-                (game.usedFinalPrompts || []).slice(-12)
-            );
-            if (finalPrompts) {
-                promptsForThisRound = finalPrompts.filter(
-                    p => p && !usedFinalSet.has(`${p.genre || ''}:${p.premise || ''}`)
+            const usedFinalSet = new Set(game.usedFinalPrompts || []);
+            const prefetchMatchesMode = !game.prefetchedFinalRoundMode || game.prefetchedFinalRoundMode === activeFinaleMode;
+            if (prefetchMatchesMode && game.prefetchedFinalRoundPrompts && game.prefetchedFinalRoundPrompts.length >= numBattles) {
+                console.log(`[Game ${game.id}] ⚡ Using pre-fetched Final Round (${activeFinaleMode}) Prompts!`);
+                promptsForThisRound = game.prefetchedFinalRoundPrompts.filter(
+                    p => p && !isFinalPromptUsed(usedFinalSet, activeFinaleMode, p.genre, p.premise)
                 );
+                game.prefetchedFinalRoundPrompts = null;
+                game.prefetchedFinalRoundMode = null;
+                game.prefetchedFinalRoundPromise = null;
             } else {
-                promptsForThisRound = getFallbackFinalRoundPrompts(game.language, numBattles, usedFinalSet);
+                game.prefetchedFinalRoundPrompts = null;
+                game.prefetchedFinalRoundMode = null;
+                const finalPrompts = await generateFinalRoundData(
+                    game.theme,
+                    game.language,
+                    numBattles,
+                    game.is18PlusMode,
+                    game.sillyMode,
+                    getAvoidFinalPromptsForMode(game.usedFinalPrompts, activeFinaleMode, 12),
+                    activeFinaleMode
+                );
+                if (finalPrompts) {
+                    promptsForThisRound = finalPrompts.filter(
+                        p => p && !isFinalPromptUsed(usedFinalSet, activeFinaleMode, p.genre, p.premise)
+                    );
+                } else {
+                    promptsForThisRound = getFallbackFinalRoundPrompts(game.language, numBattles, usedFinalSet, activeFinaleMode);
+                }
             }
+            if (promptsForThisRound.length < numBattles) {
+                const seenInBatch = new Set([
+                    ...usedFinalSet,
+                    ...promptsForThisRound.map(p => `${p.genre || ''}:${p.premise || ''}`)
+                ]);
+                const extra = getFallbackFinalRoundPrompts(
+                    game.language,
+                    numBattles - promptsForThisRound.length,
+                    seenInBatch,
+                    activeFinaleMode
+                );
+                promptsForThisRound = [...promptsForThisRound, ...extra];
+            }
+        } else {
+            promptsForThisRound = game.preGeneratedBattlePrompts;
         }
-        if (promptsForThisRound.length < numBattles) {
-            const seenInBatch = new Set([
-                ...usedFinalSet,
-                ...promptsForThisRound.map(p => `${p.genre || ''}:${p.premise || ''}`)
-            ]);
-            const extra = getFallbackFinalRoundPrompts(
-                game.language,
-                numBattles - promptsForThisRound.length,
-                seenInBatch
-            );
-            promptsForThisRound = [...promptsForThisRound, ...extra];
+
+        if (gracePromise) {
+            await gracePromise;
         }
-    } else {
-        promptsForThisRound = game.preGeneratedBattlePrompts;
+    } finally {
+        game.acceptingLateQuestionPartials = false;
     }
-    
+
     if (manager.getGame(game.id) !== game || game.phase !== 'preparing_battles' || (game.gameInstanceId || 1) !== expectedInstanceId) {
         console.log(`[Game ${game.id}] Aborting stale prepareBattlePhase before schedule.`);
         return;
     }
 
-    generateBattleSchedule(game, promptsForThisRound, isFinalRound);
+    roundService.finalizeMissingQuestionAnswers(game);
+
+    generateBattleSchedule(game, promptsForThisRound, isFinalRound, activeFinaleMode);
     
     if (game.battleSchedule.length > 0) {
         try {

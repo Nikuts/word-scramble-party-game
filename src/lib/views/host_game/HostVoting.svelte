@@ -2,6 +2,7 @@
 <script>
     import { t, tvMode, gameState, gamePlayers } from '../../../stores.js';
     import { TIMEOUT_ANSWER_PLACEHOLDER } from '../../../../shared/config.js';
+    import { getFinaleModeMeta } from '../../../../shared/finalRoundModes.js';
     import HexBadge from '../../shared/HexBadge.svelte';
 
     const cardStyles = [
@@ -11,7 +12,7 @@
         { border: 'border-emerald-400', badgeBorder: 'border-emerald-400 text-emerald-300', bg: 'host-panel-surface' }
     ];
 
-    function renderAnswer(answer) {
+    function renderAnswer(answer, finaleMeta = null) {
         if (typeof answer === 'string') {
             if (answer === TIMEOUT_ANSWER_PLACEHOLDER) return `(${$t.noAnswerSubmitted || 'No answer submitted'})`;
             return answer;
@@ -21,7 +22,9 @@
             let tagline = (answer.tagline || '...').trim();
             if (title === TIMEOUT_ANSWER_PLACEHOLDER) title = `(${$t.noAnswerSubmitted || 'No answer submitted'})`;
             if (tagline === TIMEOUT_ANSWER_PLACEHOLDER || tagline === '') tagline = '...';
-            return `${$t.title || 'Title'}: ${title}\n${$t.tagline || 'Tagline'}: ${tagline}`;
+            const l1 = finaleMeta?.line1ShortLabel || ($t.title || 'Title');
+            const l2 = finaleMeta?.line2ShortLabel || ($t.tagline || 'Tagline');
+            return `${l1}: ${title}\n${l2}: ${tagline}`;
         }
         return `(${$t.noAnswerSubmitted || 'No answer submitted'})`;
     }
@@ -58,7 +61,8 @@
     {@const competitorCount = battle.competitorCount ?? votingOptions.length}
     {@const isQuad = competitorCount === 4}
     {@const isTrio = competitorCount === 3}
-    {@const isFinal = !!battle.genre}
+    {@const isFinal = Boolean(battle.genre || battle.formatConfig?.formatType === 'multi_line')}
+    {@const finaleMeta = isFinal ? getFinaleModeMeta(battle, $t) : null}
     {@const formatBadgeText = isQuad ? ($t.quadLabel || '4-WAY BRAWL') : (isTrio ? ($t.brawlLabel || '3-WAY BRAWL') : ($t.showdownLabel || '1-ON-1 SHOWDOWN'))}
     {@const votedCount = battle.votedCount ?? Object.keys(battle.votes || {}).length}
     {@const totalVoters = battle.totalVoters ?? $gamePlayers.filter(p => !(battle.competitors || []).includes(p.id)).length}
@@ -69,11 +73,16 @@
         <div class="flex flex-wrap items-center justify-between gap-3">
             <div class="min-w-0 flex-1 text-left">
                 <span class="text-xs sm:text-sm 2xl:text-base font-display text-fuchsia-300 uppercase tracking-widest block mb-0.5">
-                    {($t.voteForBestAnswer || 'VOTE ON YOUR PHONES').toUpperCase()} // {formatBadgeText}
+                    {($t.voteForBestAnswer || 'VOTE ON YOUR PHONES').toUpperCase()} // {isFinal ? finaleMeta.crestLabel.toUpperCase() : formatBadgeText}
                 </span>
                 {#if isFinal}
-                    <p class="text-sm sm:text-base 2xl:text-lg font-display text-amber-300 mb-0.5">{battle.genre}</p>
-                    <p class="text-fluid-prompt font-sans font-extrabold text-white leading-snug">{battle.premise}</p>
+                    <div class="flex flex-wrap items-center gap-2 mb-0.5">
+                        {#if finaleMeta?.isNews}
+                            <span class="cut-sm px-2 py-0.5 bg-rose-600/90 border border-rose-300 text-white font-display text-[11px] sm:text-xs uppercase tracking-wider">● {$t.liveBadge || 'LIVE'}</span>
+                        {/if}
+                        <p class="text-sm sm:text-base 2xl:text-lg font-display {finaleMeta?.isNews ? 'text-rose-300' : 'text-amber-300'}">{battle.genre || battle.formatConfig?.genre}</p>
+                    </div>
+                    <p class="text-fluid-prompt font-sans font-extrabold text-white leading-snug">{battle.premise || battle.formatConfig?.premise || battle.prompt}</p>
                 {:else}
                     <p class="text-fluid-prompt font-sans font-extrabold text-white leading-snug">{battle.prompt}</p>
                 {/if}
@@ -97,7 +106,7 @@
         {#each votingOptions as opt, i (opt.optionId || i)}
             {@const style = cardStyles[i] || cardStyles[0]}
             {@const answerLabel = i === 0 ? ($t.answerA || 'OPTION A') : (i === 1 ? ($t.answerB || 'OPTION B') : (i === 2 ? ($t.answerC || 'OPTION C') : ($t.answerD || 'OPTION D')))}
-            {@const answer = renderAnswer(opt.answer)}
+            {@const answer = renderAnswer(opt.answer, finaleMeta)}
             {@const punchlineClass = getPunchlineSizeClass(answer, isQuad, isTrio, isFinal)}
             <div data-testid="voting-option-card" class="{style.bg} border-2 {style.border} cut-md {isQuad ? 'p-3 sm:p-4 2xl:p-6 min-h-[12.5rem] lg:min-h-[16.25rem] 2xl:min-h-[23.75rem] lg:h-[min(100%,23.75rem)] 2xl:h-[min(100%,36.25rem)]' : 'p-4 sm:p-6 2xl:p-8 min-h-[15rem] lg:min-h-[22.5rem] 2xl:min-h-[31.25rem] lg:h-[min(100%,27.5rem)] 2xl:h-[min(100%,40rem)]'} flex flex-col items-center justify-between gap-3 2xl:gap-5 lg:min-h-0 overflow-hidden text-center">
                 <div class="cut-sm px-4 py-1 2xl:px-6 2xl:py-2 bg-[#0a0914] border {style.badgeBorder} font-display {isQuad ? 'text-xs sm:text-sm lg:text-base 2xl:text-lg' : 'text-sm sm:text-base lg:text-lg 2xl:text-2xl'} tracking-widest uppercase flex-shrink-0">
@@ -110,12 +119,14 @@
                         {@const fTagline = (opt.answer.tagline === TIMEOUT_ANSWER_PLACEHOLDER || !opt.answer.tagline?.trim()) ? '...' : opt.answer.tagline.trim()}
                         <div class="text-left w-full space-y-2 my-auto {punchlineClass} font-sans font-bold text-slate-100 leading-snug">
                             <div class="break-words">
-                                <span class="font-display text-cyan-300 mr-1.5 text-xs sm:text-sm uppercase">{$t.title || 'Title'}:</span>
+                                <span class="font-display {finaleMeta?.isNews ? 'text-rose-300' : (finaleMeta?.isProduct ? 'text-amber-300' : 'text-cyan-300')} mr-1.5 text-xs sm:text-sm uppercase">{finaleMeta?.line1ShortLabel || ($t.title || 'Title')}:</span>
                                 <span>{fTitle}</span>
                             </div>
                             <div class="break-words">
-                                <span class="font-display text-cyan-300 mr-1.5 text-xs sm:text-sm uppercase">{$t.tagline || 'Tagline'}:</span>
-                                <span>{fTagline}</span>
+                                <span class="font-display {finaleMeta?.isNews ? 'text-rose-300' : (finaleMeta?.isProduct ? 'text-amber-300' : 'text-cyan-300')} mr-1.5 text-xs sm:text-sm uppercase">
+                                    {finaleMeta?.line2ShortLabel || ($t.tagline || 'Tagline')}{#if finaleMeta?.isProduct}<span class="text-amber-300 tracking-tighter ml-1.5">★☆☆☆☆</span>{/if}:
+                                </span>
+                                <span class="{finaleMeta?.isNews ? 'italic text-cyan-100' : ''}">{finaleMeta?.isNews ? `“${fTagline}”` : fTagline}</span>
                             </div>
                         </div>
                     {:else}

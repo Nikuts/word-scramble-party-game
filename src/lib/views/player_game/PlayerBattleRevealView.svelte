@@ -7,6 +7,7 @@
     import ArcadeIcon from '../../shared/ArcadeIcon.svelte';
     import SvgReactionButtons from '../../shared/SvgReactionButtons.svelte';
     import { TIMEOUT_ANSWER_PLACEHOLDER } from '../../../../shared/config.js';
+    import { getFinaleModeMeta } from '../../../../shared/finalRoundModes.js';
 
     export let timer;
     export let battle = null;
@@ -14,6 +15,8 @@
     export let players = [];
     export let gameId = null;
 
+    $: isFinalRound = Boolean(battle?.genre || battle?.formatConfig?.formatType === 'multi_line');
+    $: finaleMeta = isFinalRound ? getFinaleModeMeta(battle, $t) : null;
     $: isCompetitor = battle && player && battle.competitors?.includes(player.id);
     $: isWinner = isCompetitor && (battle.winnerId === player.id || (Array.isArray(battle.winnerId) && battle.winnerId.includes(player.id)));
     $: isTieWinner = Boolean(isCompetitor && !isWinner && !battle?.winnerId && (myScoreBreakdown.winBonus || 0) > 0);
@@ -38,16 +41,19 @@
         .map(([voterId]) => players.find(p => p.id === voterId))
         .filter(Boolean);
 
-    function renderAnswer(answer) {
+    function renderAnswer(answer, meta = null) {
         if (typeof answer === 'string') {
             if (answer === TIMEOUT_ANSWER_PLACEHOLDER) return `(${$t.noAnswerSubmitted || 'No answer'})`;
             return answer;
         }
         if (typeof answer === 'object' && answer !== null && (answer.title || answer.tagline)) {
-            let title = (answer.title || '').trim();
-            let tagline = (answer.tagline || '').trim();
-            if (title === TIMEOUT_ANSWER_PLACEHOLDER) title = `(${$t.noAnswerSubmitted || 'No answer'})`;
-            return `"${title}"\n${tagline}`;
+            let title = (answer.title || '...').trim();
+            let tagline = (answer.tagline || '...').trim();
+            if (title === TIMEOUT_ANSWER_PLACEHOLDER || title === '') title = '...';
+            if (tagline === TIMEOUT_ANSWER_PLACEHOLDER || tagline === '') tagline = '...';
+            const l1 = meta?.line1ShortLabel || ($t.title || 'Title');
+            const l2 = meta?.line2ShortLabel || ($t.tagline || 'Tagline');
+            return `${l1}: ${title}\n${l2}: ${tagline}`;
         }
         return `(${$t.noAnswerSubmitted || 'No answer'})`;
     }
@@ -70,18 +76,25 @@
     </header>
 
     <!-- Battle Prompt -->
-    {#if battle?.prompt || battle?.premise || battle?.genre}
+    {#if battle?.prompt || battle?.premise || battle?.genre || battle?.formatConfig?.premise}
         <div class="bg-[#131126] border border-[#332e59] cut-md p-2.5 sm:p-3 mb-2 text-center flex-shrink-0">
-            <span class="text-[11px] font-display text-cyan-300 uppercase tracking-widest block mb-0.5">
-                {battle?.genre ? ($t.moviePitch || 'MOVIE PREMISE') : ($t.battlePrompt || 'BATTLE PROMPT')}
-            </span>
-            {#if battle?.genre}
-                <span class="fighter-crest bg-amber-950/90 border border-amber-400/60 text-amber-300 text-[10px] mb-1">
-                    {battle.genre}
+            <div class="mb-1">
+                <span class="text-[11px] font-display {finaleMeta?.isNews ? 'text-rose-300' : (finaleMeta?.isProduct ? 'text-amber-300' : 'text-cyan-300')} uppercase tracking-widest inline-flex items-center justify-center gap-1.5">
+                    {#if finaleMeta?.isNews}
+                        <span class="px-1.5 py-0.5 bg-rose-600 text-white text-[9px] leading-none cut-sm">● {$t.liveBadge || 'LIVE'}</span>
+                    {/if}
+                    <span>{isFinalRound ? finaleMeta.votingPromptHeaderLabel : ($t.battlePrompt || 'BATTLE PROMPT')}</span>
                 </span>
+            </div>
+            {#if battle?.genre || battle?.formatConfig?.genre}
+                <div class="mb-1">
+                    <span class="fighter-crest bg-amber-950/90 border border-amber-400/60 text-amber-300 text-[10px]">
+                        {battle.genre || battle.formatConfig?.genre}
+                    </span>
+                </div>
             {/if}
             <p class="text-sm sm:text-base font-bold text-slate-100 leading-snug">
-                {battle.premise || battle.prompt}
+                {battle.premise || battle.formatConfig?.premise || battle.prompt}
             </p>
         </div>
     {/if}
@@ -102,9 +115,27 @@
                     <span class="text-[10px] font-display text-slate-400 uppercase tracking-widest block mb-1">
                         {$t.yourAnswer || 'Your Punchline'}
                     </span>
-                    <div class="bg-[#070610] border border-[#332e59] cut-sm p-2.5 sm:p-3 text-sm sm:text-base font-bold text-white leading-relaxed whitespace-pre-wrap break-words">
-                        {renderAnswer(battle?.answers?.[player?.id])}
-                    </div>
+                    {#if typeof battle?.answers?.[player?.id] === 'object' && battle?.answers?.[player?.id] !== null && (battle.answers[player.id].title || battle.answers[player.id].tagline)}
+                        {@const myAns = battle.answers[player.id]}
+                        {@const fTitle = (myAns.title === TIMEOUT_ANSWER_PLACEHOLDER || !myAns.title?.trim()) ? '...' : myAns.title.trim()}
+                        {@const fTagline = (myAns.tagline === TIMEOUT_ANSWER_PLACEHOLDER || !myAns.tagline?.trim()) ? '...' : myAns.tagline.trim()}
+                        <div class="bg-[#070610] border border-[#332e59] cut-sm p-2.5 sm:p-3 text-sm sm:text-base font-bold text-white leading-relaxed break-words text-left space-y-1">
+                            <div>
+                                <span class="font-display {finaleMeta?.isNews ? 'text-rose-300' : (finaleMeta?.isProduct ? 'text-amber-300' : 'text-cyan-300')} mr-1.5 text-xs uppercase">{finaleMeta?.line1ShortLabel || ($t.title || 'Title')}:</span>
+                                <span>{fTitle}</span>
+                            </div>
+                            <div>
+                                <span class="font-display {finaleMeta?.isNews ? 'text-rose-300' : (finaleMeta?.isProduct ? 'text-amber-300' : 'text-cyan-300')} mr-1.5 text-xs uppercase">
+                                    {finaleMeta?.line2ShortLabel || ($t.tagline || 'Tagline')}{#if finaleMeta?.isProduct}<span class="text-amber-300 tracking-tighter ml-1.5">★☆☆☆☆</span>{/if}:
+                                </span>
+                                <span class="{finaleMeta?.isNews && fTagline !== '...' ? 'italic text-cyan-100' : ''}">{finaleMeta?.isNews && fTagline !== '...' ? `“${fTagline}”` : fTagline}</span>
+                            </div>
+                        </div>
+                    {:else}
+                        <div class="bg-[#070610] border border-[#332e59] cut-sm p-2.5 sm:p-3 text-sm sm:text-base font-bold text-white leading-relaxed whitespace-pre-wrap break-words">
+                            {renderAnswer(battle?.answers?.[player?.id], finaleMeta)}
+                        </div>
+                    {/if}
                 </div>
 
                 <div class="flex flex-col items-center justify-center my-1 text-center">

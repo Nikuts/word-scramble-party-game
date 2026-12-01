@@ -2,7 +2,13 @@
 import { FALLBACK_CONTENT_EN } from './en/index.js';
 import { FALLBACK_CONTENT_UA } from './ua/index.js';
 import { FALLBACK_WORDS } from './words.js';
-import { FALLBACK_FINAL_ROUND_PROMPTS } from './finalRoundPrompts.js';
+import {
+    FALLBACK_FINAL_ROUND_PROMPTS,
+    FALLBACK_FINAL_ROUND_PRODUCT_PROMPTS,
+    FALLBACK_FINAL_ROUND_NEWS_PROMPTS,
+    FALLBACK_FINAL_ROUND_PROMPTS_BY_MODE
+} from './finalRoundPrompts.js';
+import { normalizeFinaleMode, isFinalPromptUsed } from '../../shared/finalRoundModes.js';
 
 export const FALLBACK_CONTENT = {
     en: FALLBACK_CONTENT_EN,
@@ -10,19 +16,28 @@ export const FALLBACK_CONTENT = {
     ua: FALLBACK_CONTENT_UA
 };
 
-export { FALLBACK_WORDS, FALLBACK_FINAL_ROUND_PROMPTS };
+export {
+    FALLBACK_WORDS,
+    FALLBACK_FINAL_ROUND_PROMPTS,
+    FALLBACK_FINAL_ROUND_PRODUCT_PROMPTS,
+    FALLBACK_FINAL_ROUND_NEWS_PROMPTS,
+    FALLBACK_FINAL_ROUND_PROMPTS_BY_MODE
+};
 
 /**
- * Retrieves shuffled fallback movie poster prompts for final round battles,
+ * Retrieves shuffled fallback prompts for final round battles (`movie`, `product`, or `news`),
  * prioritizing prompts that have not yet been used across games.
  * @param {'en' | 'ua' | 'uk'} language
  * @param {number} count
  * @param {Array<string> | Set<string>} usedPrompts Keys formatted as `${genre}:${premise}`
+ * @param {'movie' | 'product' | 'news'} [mode='movie']
  * @returns {Array<{genre: string, premise: string}>}
  */
-export function getFallbackFinalRoundPrompts(language = 'en', count = 4, usedPrompts = []) {
+export function getFallbackFinalRoundPrompts(language = 'en', count = 4, usedPrompts = [], mode = 'movie') {
     const langKey = (language === 'ua' || language === 'uk' || language === 'Ukrainian') ? 'uk' : 'en';
-    const pool = FALLBACK_FINAL_ROUND_PROMPTS[langKey] || FALLBACK_FINAL_ROUND_PROMPTS.en;
+    const activeMode = normalizeFinaleMode(mode);
+    const modePool = FALLBACK_FINAL_ROUND_PROMPTS_BY_MODE[activeMode] || FALLBACK_FINAL_ROUND_PROMPTS;
+    const pool = modePool[langKey] || modePool.en;
     const usedSet = usedPrompts instanceof Set ? usedPrompts : new Set(usedPrompts || []);
 
     // Fisher-Yates shuffle
@@ -32,8 +47,8 @@ export function getFallbackFinalRoundPrompts(language = 'en', count = 4, usedPro
         [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
     }
 
-    const unseen = shuffled.filter(p => !usedSet.has(`${p.genre || ''}:${p.premise || ''}`));
-    const seen = shuffled.filter(p => usedSet.has(`${p.genre || ''}:${p.premise || ''}`));
+    const unseen = shuffled.filter(p => !isFinalPromptUsed(usedSet, activeMode, p.genre, p.premise));
+    const seen = shuffled.filter(p => isFinalPromptUsed(usedSet, activeMode, p.genre, p.premise));
     const orderedPool = unseen.length > 0 ? [...unseen, ...seen] : shuffled;
 
     // If more prompts requested than available, cycle through

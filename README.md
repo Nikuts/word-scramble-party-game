@@ -55,11 +55,14 @@ A real-time, local multiplayer word game for 3 to 14 players. The game leverages
 - **Dynamic AI Content Generation & Background Pre-fetching:** Utilizes the Google Gemini API to generate unique game content for every match:
     - **Themes & Custom Party Theme Input:** Generates 3 distinct AI themes in the active lobby language (1 API call per refresh, cutting quota usage in half) for the host to choose from, or allows entering a custom party theme (e.g. "Tech Startups", "Ukrainian Folklore", "90s Nostalgia") directly from the mobile Host controller while the Host TV displays the live lobby themes and active selection.
     - **Topic Reload Button & Combined Mode Tone Control:** The mobile Host controller provides a dedicated **"🔄 Reload Topics"** button to fetch 3 fresh themes at will (synced live to the Host TV display). Supports independent and combined **Silly Mode** + **18+ Mode** tone instructions across themes, questions, battle prompts, and Final Round movie concepts.
-    - **Background Pre-fetching & Right-Sized Generation (Zero Loading Lag):** While players are actively typing answers in Phase 1 or voting in battles, the server pre-fetches the next round's questions, exact battle prompt count (5–7 for 9–14 player brawls; 0 unused normal prompts for Round 3), and final movie premise data in the background with structured JSON schemas and language-specific `systemInstruction` guardrails.
+    - **Background Pre-fetching & Right-Sized Generation (Zero Loading Lag):** While players are actively typing answers in Phase 1 or voting in battles, the server pre-fetches the next round's questions, exact battle prompt count (5–7 for 9–14 player brawls; 0 unused normal prompts for Round 3), and Round 3 finale data for the selected finale format in the background with structured JSON schemas and language-specific `systemInstruction` guardrails.
     - **Simpler Conversational English (B1/B2) & Native Ukrainian:** All generated and fallback prompts are calibrated for accessible, conversational English and natural modern Ukrainian without calques.
     - **Thematic Battle Prompt Keyword Anchoring & Format Diversity:** Battle prompts explicitly weave concrete keywords from the chosen game topic directly into the prompt sentence and vary comedic formats across each round (warning signs, 1-star reviews, overheard quotes, house rules, job requirements).
     - **Questions & Battle Prompts:** Generates open-ended micro-scenario questions (avoiding trivia and single-word answers) for each player in each round and tailored battle prompts.
-    - **Final Round:** For the grand finale, it creates distinct movie genres and punchy 8–12 word premises (with cross-game anti-repetition) for finalists to create a movie title and tagline for.
+    - **Rotating Round 3 Grand Finale Modes (`Movie Poster` / `Cursed Product Pitch` / `Breaking News`):** Automatically chooses a random 2-part finale format per game without repeating the previous game's mode across restarts (`lastFinalRoundMode` / `usedFinalRoundModes`):
+      - **🎬 Movie Poster (`finalRound.txt`):** Movie Genre & 1-sentence premise → finalists craft a **Movie Title** + **Tagline**.
+      - **📦 Cursed Product Pitch (`finalRoundProduct.txt`):** Infomercial/store category & flawed invention premise → finalists craft a **Product Name** + **1-Star Review**.
+      - **📰 Breaking News Broadcast (`finalRoundNews.txt`):** Live TV news desk tag & chaotic incident → finalists craft a **Breaking Headline** + **Eyewitness Quote**.
 - **One-Time +30s Time Boost Bonus (1 Per Game):**
     - Each player receives **1 strategic +30s Time Boost token per game** that can be activated during either the Question Phase or the Battle Answering Phase.
     - Activating the boost extends the server phase countdown by 30 seconds and broadcasts a room-wide alert and sound effect on the Host TV display. Tokens are strictly limited to one use per player across all 3 rounds and reset on game restart.
@@ -186,10 +189,11 @@ This is a fast-paced cycle that repeats for every battle in the round.
 
 This continues until all battles for the round have been voted on and revealed.
 
-### 3. The Final Round: Movie Poster
-- The third and final round follows the same flow, but the battle is elevated.
-- **Final Battle Prompt:** Instead of a simple fill-in-the-blank, the AI generates a **Movie Genre** and a **Bizarre Premise**.
-- **The Task:** The competing players must use their word banks to create a fitting **Movie Title** and a catchy **Tagline**, turning their opponents' words into a hilarious movie poster concept.
+### 3. The Final Round: Rotating Grand Finale
+- The third and final round elevates the battle into a **2-part creative pitch**, automatically picking at random among three formats (and avoiding repeating the previous game's mode when playing again):
+  - **🎬 Movie Poster:** Given a **Movie Genre** and high-concept premise, craft a **Movie Title** and **Tagline**.
+  - **📦 Cursed Product Pitch ("As Seen On TV"):** Given a product category and bizarre invention premise, craft a **Product Name** and **1-Star Review**.
+  - **📰 Breaking News Broadcast:** Given a live TV news desk tag and absurd incident, craft a **Breaking Headline** and **Eyewitness Quote**.
 
 ### 4. Powerups & Scoring Bonuses
 
@@ -318,7 +322,7 @@ This application is fully compatible with Google AI Studio's built-in hosting an
 - **Persistent AI Connection Pooling (`geminiService.js`):** Persistent HTTP Keep-Alive sockets eliminate TCP/TLS handshake latency (~100–250ms saved per prompt) across background round pre-fetches.
 - **Automated Memory Lifecycle & Garbage Collection (`game/manager.js`):** Periodic 30-minute background sweep automatically prunes abandoned rooms older than 2 hours with no active socket connections, releasing memory and timers.
 - **High-Performance Word Bank Engine (`wordBankEngine.js`):** Sub-millisecond in-process generation (<2ms) backed by a persistent, reusable `Worker` thread pool (`wordBankWorker.js`) that avoids cold V8 isolate startup.
-- **Dynamic Code-Splitting & Reactivity:** Pure HTML5 `<canvas>` battle recap exporter (`battleRecapCanvas.js`), Rollup manual vendor chunking (shrinking initial client JS), shared voting/reveal `broadcastGameState` projections, and 200ms debounced Phase 1 draft syncs.
+- **Dynamic Code-Splitting & Reactivity:** Pure HTML5 `<canvas>` battle recap exporter (`battleRecapCanvas.js`), Rollup manual vendor chunking (shrinking initial client JS), shared voting/reveal `broadcastGameState` projections, and 200ms debounced Phase 1 draft syncs with immediate final-2s sending, unmount flush, and a 500ms server-side grace window during `preparing_battles`.
 - **Lightweight Timer Tick Broadcasting:** Server phase timers broadcast lightweight countdown ticks (`timer-tick`) across the 1-second interval, avoiding deep game state serialization on non-state-changing seconds.
 - **CSS Paint & Layout Containment:** CSS `contain: layout style;` is applied to active answer dropzones, word bank grids, and arcade panels, isolating browser style calculations and layout reflows.
 
@@ -339,7 +343,7 @@ This application is fully compatible with Google AI Studio's built-in hosting an
 - **Multi-Model Fallback Chain:** To protect against temporary API traffic spikes or regional 503 "High Demand" errors, requests automatically cascade across a resilient model fallback chain (`gemini-3.8-flash` → `gemini-3.5-flash-lite` → `gemini-3.1-flash-lite`), cooling down quota-exhausted models cleanly so subsequent requests skip straight to healthy models.
 - **Exponential Backoff & Jitter:** Transient errors (503 Service Unavailable, 429 Resource Exhausted, 500) trigger intelligent backoff retries before switching candidate models.
 - **Language-Dedicated Prompt Architecture (`prompts/en/` & `prompts/ua/`):**
-  - Dedicated prompt files per language (`prompts/en/` and `prompts/ua/`, with backward-compatible `uk` alias support) eliminate cross-language instruction bleed, reinforce natural anti-surzhyk phrasing and original theme generation, and prime the AI with native cultural and comedic archetypes.
+  - Dedicated prompt files per language (`themes.txt`, `roundData.txt`, `finalRound.txt`, `finalRoundProduct.txt`, and `finalRoundNews.txt` in both `prompts/en/` and `prompts/ua/`, with backward-compatible `uk` alias support) eliminate cross-language instruction bleed, reinforce natural anti-surzhyk phrasing and original theme generation, and prime the AI with native cultural and comedic archetypes.
   - **Ukrainian Grammar & Case Safeguards:** Strictly enforces open situational colon-terminated prompt setups (`Слоган на білборді:`, `Попереджувальний напис на дверях:`, `1-зірковий відгук відвідувача:`) and bans case-governing prepositions (`для ____`, `проти ____`, `через ____`), eliminating grammatical mismatches when players assemble scrambled word tiles.
   - **Expanded Universal Connectors (`ESSENTIAL_CONNECTORS`):** Generates guaranteed case-independent "linguistic glue" for Ukrainian (`і`, `та`, `але`, `бо`, `щоб`, `не`, `як`, `що`, `вже`, `ще`, `все`, `коли`, `хто`, `дуже`, `завжди`, `ніколи`, `просто`, `раптом`, `навіть`, `це`, `було`, `треба`, `можна`, `ось`, `тільки`, `наче`, `ніби`, `тому`, `зате`) and English (`and`, `but`, `because`, `with`, `just`, `even`, `if`, etc.).
   - **Typographic Apostrophe Tokenization:** Full regex tokenization support for ASCII `'`, Unicode curly `’`, and official Ukrainian typographic modifier apostrophe `ʼ` (U+02BC, e.g. `мʼясо`, `звʼязок`, `імʼя`).
@@ -398,12 +402,14 @@ For rapid front-end iteration with Vite Hot Module Replacement (HMR) without nee
 - **Direct Harness URL:** `http://localhost:3000/?debug=1`
 - **Direct Screen Previews:**
   - `http://localhost:3000/?debug=player_battle_single` (Single-line word scramble battle)
-  - `http://localhost:3000/?debug=player_battle_movie` (Final round 2-part movie poster battle)
-  - `http://localhost:3000/?debug=player_voting` (3-way brawl mobile voting)
-  - `http://localhost:3000/?debug=host_voting` (Host TV 3-way brawl screen with live vote bars)
+  - `http://localhost:3000/?debug=player_battle_movie&finaleMode=product` (Round 3 2-part finale composer: `movie`, `product`, or `news`)
+  - `http://localhost:3000/?debug=player_voting&finaleMode=news&final=1` (3-way brawl mobile voting in Round 3 finale mode)
+  - `http://localhost:3000/?debug=host_voting&finaleMode=product&final=1` (Host TV 3-way brawl screen with live vote bars & finale mode framing)
+  - `http://localhost:3000/?debug=host_reveal&finaleMode=news&final=1` (Host TV reveal with rainbow word attribution & finale mode framing)
+  - `http://localhost:3000/?debug=host_get_ready&finaleMode=product` (Host TV Round 3 Get Ready splash)
   - `http://localhost:3000/?debug=host_podium` (Host TV winner podium & confetti)
   - `http://localhost:3000/?debug=avatar_gallery` (All 21 pixel avatars in multiple sizes)
-- **Features:** Floating dev toolbar, device frame presets (Mobile 375px, Tablet 768px, TV 1920px), tile quantity slider (10–60 tiles), EN/UA language toggle, theme switcher, and instant confetti trigger.
+- **Features:** Floating dev toolbar, **Round 3 Finale Mode switcher (`Normal | 🎬 Movie | 📦 Product | 📰 News`)**, device frame presets (Mobile 390px, Tablet 768px, TV 1920px), tile quantity slider (10–60 tiles), EN/UA language toggle, theme switcher, and instant confetti trigger.
 
 ---
 
@@ -516,7 +522,7 @@ End-to-End browser tests simulating real multiplayer game sessions with **1 Desk
 - **`v1.4.0` (Performance & Optimization)**:
   - **Dynamic Code-Splitting & Native Canvas Export:** Native HTML5 Canvas rendering (`src/lib/battleRecapCanvas.js`) paired with split vendor bundles (`socket.io-client`, `sortablejs`, `canvas-confetti`, `qrcode-generator`), keeping initial client bundle footprints fast and self-contained.
   - **Instant Word Bank Engine (`wordBankEngine.js`):** Sub-millisecond in-process word bank synthesis (<2ms) with resilient worker thread fallback, eliminating round transition stutter.
-  - **Debounced Phase 1 Typing Synchronization:** 200ms debounce on draft syncing cuts network packet volume by 90% during simultaneous 14-player typing while keeping local input 100% responsive.
+  - **Debounced Phase 1 Typing Synchronization:** 200ms debounce on draft syncing cuts network packet volume by 90% during simultaneous 14-player typing while keeping local input 100% responsive, paired with immediate syncing in the final 2 seconds, component-unmount draft flushing, and a 500ms server grace window during `preparing_battles` so last-millisecond keystrokes are preserved.
   - **Lightweight Timer Tick Broadcasting (`timer-tick`):** Avoids serializing massive cumulative game state objects on 1-second interval ticks.
   - **CSS Layout Containment:** Applied `contain: layout style;` to active panels and word bank containers to prevent browser reflows during tile manipulation.
 - **`v1.3.0`**:

@@ -60,6 +60,7 @@ export const WORD_BANK_SIZES = {
 export const REACTION_TYPES = ['avatar', 'hype', 'lol', 'poop', 'king'];
 export const TV_MAX_CONCURRENT_REACTIONS = 6;
 export const PLAYER_AWAY_GRACE_MS = 25000;
+export const QUESTION_FINAL_SYNC_GRACE_MS = 500;
 
 // --- Timings (in seconds) ---
 export const GET_READY_SECONDS = 5;

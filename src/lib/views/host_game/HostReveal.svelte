@@ -7,6 +7,7 @@
     import ArcadeIcon from '../../shared/ArcadeIcon.svelte';
     import HexBadge from '../../shared/HexBadge.svelte';
     import { TIMEOUT_ANSWER_PLACEHOLDER } from '../../../../shared/config.js';
+    import { getFinaleModeMeta } from '../../../../shared/finalRoundModes.js';
 
     export let animatedScores = {};
 
@@ -18,7 +19,7 @@
         if (beatTimer) clearTimeout(beatTimer);
     });
 
-    function renderAnswer(answer) {
+    function renderAnswer(answer, finaleMeta = null) {
         if (typeof answer === 'string') {
             if (answer === TIMEOUT_ANSWER_PLACEHOLDER) return `(${$t.noAnswerSubmitted || 'No answer submitted'})`;
             return answer;
@@ -28,7 +29,9 @@
             let tagline = (answer.tagline || '...').trim();
             if (title === TIMEOUT_ANSWER_PLACEHOLDER) title = `(${$t.noAnswerSubmitted || 'No answer submitted'})`;
             if (tagline === TIMEOUT_ANSWER_PLACEHOLDER || tagline === '') tagline = '...';
-            return `${$t.title || 'Title'}: ${title}\n${$t.tagline || 'Tagline'}: ${tagline}`;
+            const l1 = finaleMeta?.line1ShortLabel || ($t.title || 'Title');
+            const l2 = finaleMeta?.line2ShortLabel || ($t.tagline || 'Tagline');
+            return `${l1}: ${title}\n${l2}: ${tagline}`;
         }
         return `(${$t.noAnswerSubmitted || 'No answer submitted'})`;
     }
@@ -42,8 +45,8 @@
         return 'text-neutral-300';
     }
 
-    function getRevealPunchlineSizeClass(answer, isQuad, isTrio, isFinal) {
-        const rendered = renderAnswer(answer);
+    function getRevealPunchlineSizeClass(answer, isQuad, isTrio, isFinal, finaleMeta = null) {
+        const rendered = renderAnswer(answer, finaleMeta);
         const len = String(rendered || '').length;
         if (isQuad) {
             if (len > 75 || (isFinal && len > 65)) return 'text-fluid-punchline-xs';
@@ -98,7 +101,8 @@
 {#if battle}
     {@const isQuad = battle.competitors?.length === 4}
     {@const isTrio = battle.competitors?.length === 3}
-    {@const isFinal = !!battle.genre}
+    {@const isFinal = Boolean(battle.genre || battle.formatConfig?.formatType === 'multi_line')}
+    {@const finaleMeta = isFinal ? getFinaleModeMeta(battle, $t) : null}
     {@const maxNamedVoters = isQuad ? 2 : 3}
     {@const formatLabel = isQuad ? ($t.quadLabel || '4-WAY BRAWL') : (isTrio ? ($t.brawlLabel || '3-WAY BRAWL') : ($t.showdownLabel || '1-ON-1 SHOWDOWN'))}
 
@@ -108,11 +112,16 @@
     <div class="relative z-10 w-full cut-md host-hud-surface border-2 border-[color:rgba(var(--color-primary-rgb),0.72)] px-4 sm:px-6 py-2.5 sm:py-3 2xl:py-4 flex flex-wrap items-center justify-between gap-2 sm:gap-3 flex-shrink-0">
         <div class="min-w-0 flex-1 text-left">
             <span class="text-xs sm:text-sm 2xl:text-base font-display text-fuchsia-300 uppercase tracking-widest block mb-0.5">
-                {($t.results || 'REVEAL').toUpperCase()} // {formatLabel}
+                {($t.results || 'REVEAL').toUpperCase()} // {isFinal ? finaleMeta.crestLabel.toUpperCase() : formatLabel}
             </span>
             {#if isFinal}
-                <p class="text-sm sm:text-base 2xl:text-lg font-display text-amber-300 mb-0.5">{battle.genre}</p>
-                <p class="text-fluid-prompt font-sans font-extrabold text-white leading-snug">{battle.premise}</p>
+                <div class="flex flex-wrap items-center gap-2 mb-0.5">
+                    {#if finaleMeta?.isNews}
+                        <span class="cut-sm px-2 py-0.5 bg-rose-600/90 border border-rose-300 text-white font-display text-[11px] sm:text-xs uppercase tracking-wider">● {$t.liveBadge || 'LIVE'}</span>
+                    {/if}
+                    <p class="text-sm sm:text-base 2xl:text-lg font-display {finaleMeta?.isNews ? 'text-rose-300' : 'text-amber-300'}">{battle.genre || battle.formatConfig?.genre}</p>
+                </div>
+                <p class="text-fluid-prompt font-sans font-extrabold text-white leading-snug">{battle.premise || battle.formatConfig?.premise || battle.prompt}</p>
             {:else}
                 <p class="text-fluid-prompt font-sans font-extrabold text-white leading-snug">{battle.prompt}</p>
             {/if}
@@ -146,7 +155,7 @@
             {@const myRoyaltyPts = (battle.royalties || []).filter(r => r.authorId === c_id || (p?.name && r.authorName === p.name)).reduce((s, r) => s + (r.points || 0), 0)}
             {@const totalCardPoints = battle.pointsAwarded?.[c_id] || 0}
             {@const answer = battle.answers?.[c_id]}
-            {@const punchlineClass = getRevealPunchlineSizeClass(answer, isQuad, isTrio, isFinal)}
+            {@const punchlineClass = getRevealPunchlineSizeClass(answer, isQuad, isTrio, isFinal, finaleMeta)}
             {@const cardVoters = getVotersForCompetitor(battle.votes, c_id, $gamePlayers)}
             {@const visibleVoters = cardVoters.slice(0, maxNamedVoters)}
             {@const hiddenVoterCount = Math.max(0, cardVoters.length - visibleVoters.length)}
@@ -183,18 +192,28 @@
                     {#if battle.annotatedAnswers?.[c_id]}
                         {@const annotated = battle.annotatedAnswers[c_id]}
                         {#if annotated.isFinal}
+                            {@const hasTitleTokens = Array.isArray(annotated.title) && annotated.title.length > 0}
+                            {@const hasTagTokens = Array.isArray(annotated.tagline) && annotated.tagline.length > 0}
                             <div class="text-left w-full space-y-1.5 my-auto">
                                 <div class="break-words">
-                                    <span class="font-display text-primary mr-1 text-xs md:text-sm">{$t.title || 'Title'}:</span>
-                                    {#each annotated.title as tok, i}
-                                        {#if i > 0 && !/^[.,!?:;…]+$/.test(tok.text)}{' '}{/if}<span class="{getWordColorClass(tok.authorIndex)}">{tok.text}</span>
-                                    {/each}
+                                    <span class="font-display {finaleMeta?.isNews ? 'text-rose-300' : (finaleMeta?.isProduct ? 'text-amber-300' : 'text-primary')} mr-1 text-xs md:text-sm uppercase">{finaleMeta?.line1ShortLabel || ($t.title || 'Title')}:</span>
+                                    {#if hasTitleTokens}
+                                        {#each annotated.title as tok, i}
+                                            {#if i > 0 && !/^[.,!?:;…]+$/.test(tok.text)}{' '}{/if}<span class="{getWordColorClass(tok.authorIndex)}">{tok.text}</span>
+                                        {/each}
+                                    {:else}
+                                        <span class="text-slate-400">...</span>
+                                    {/if}
                                 </div>
                                 <div class="break-words">
-                                    <span class="font-display text-primary mr-1 text-xs md:text-sm">{$t.tagline || 'Tagline'}:</span>
-                                    {#each annotated.tagline as tok, i}
-                                        {#if i > 0 && !/^[.,!?:;…]+$/.test(tok.text)}{' '}{/if}<span class="{getWordColorClass(tok.authorIndex)}">{tok.text}</span>
-                                    {/each}
+                                    <span class="font-display {finaleMeta?.isNews ? 'text-rose-300' : (finaleMeta?.isProduct ? 'text-amber-300' : 'text-primary')} mr-1 text-xs md:text-sm uppercase">
+                                        {finaleMeta?.line2ShortLabel || ($t.tagline || 'Tagline')}{#if finaleMeta?.isProduct}<span class="text-amber-300 tracking-tighter ml-1.5">★☆☆☆☆</span>{/if}:
+                                    </span>
+                                    {#if hasTagTokens}
+                                        <span class="{finaleMeta?.isNews ? 'italic' : ''}">{#if finaleMeta?.isNews}“{/if}{#each annotated.tagline as tok, i}{#if i > 0 && !/^[.,!?:;…]+$/.test(tok.text)}{' '}{/if}<span class="{getWordColorClass(tok.authorIndex)}">{tok.text}</span>{/each}{#if finaleMeta?.isNews}”{/if}</span>
+                                    {:else}
+                                        <span class="text-slate-400">...</span>
+                                    {/if}
                                 </div>
                             </div>
                         {:else}
@@ -205,7 +224,7 @@
                             </p>
                         {/if}
                     {:else}
-                        <span class="whitespace-pre-wrap break-words my-auto text-slate-100">{renderAnswer(answer)}</span>
+                        <span class="whitespace-pre-wrap break-words my-auto text-slate-100">{renderAnswer(answer, finaleMeta)}</span>
                     {/if}
                 </div>
 

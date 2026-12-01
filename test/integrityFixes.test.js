@@ -9,6 +9,7 @@ import { withValidation } from '../game/handlers/validation.js';
 import { gameIdSchema } from '../game/validationSchemas.js';
 import {
     handleSubmitAnswer,
+    handleUpdatePartialAnswer,
     handleVote,
     handleUseTimeBoost
 } from '../game/handlers/gameplayHandlers.js';
@@ -568,6 +569,115 @@ describe('Step 1: Integrity Fixes (B1-B4, B7-B11, R1, R2)', () => {
             manager.addGame('STLE', g);
             await startNextRound(mockIo, g);
             expect(g.phase).toBe('lobby');
+        });
+    });
+
+    describe('Question Phase Final Sync Grace Window', () => {
+        const makeQuestionGame = (id) => ({
+            id,
+            language: 'en',
+            currentRound: 1,
+            phase: 'question',
+            gameInstanceId: 1,
+            players: [
+                { id: 'p1', name: 'Alice', socketId: 's1' },
+                { id: 'p2', name: 'Bob', socketId: 's2' },
+                { id: 'p3', name: 'Charlie', socketId: 's3' }
+            ],
+            playerAnswers: {
+                p1: { questions: [{ id: 'q1', text: 'Q1', answer: '' }], submittedAll: false },
+                p2: { questions: [{ id: 'q2', text: 'Q2', answer: 'lasers rockets moon' }], submittedAll: true },
+                p3: { questions: [{ id: 'q3', text: 'Q3', answer: 'pizza pasta cheese' }], submittedAll: true }
+            },
+            partialAnswers: {},
+            preGeneratedBattlePrompts: ['Prompt 1', 'Prompt 2', 'Prompt 3']
+        });
+
+        it('accepts late update-partial-answer during preparing_battles grace window and promotes it before word banks', async () => {
+            const game = makeQuestionGame('GRC1');
+            manager.addGame('GRC1', game);
+
+            const prepPromise = battleService.prepareBattlePhase(mockIo, game, { graceFlushMs: 50 });
+            expect(game.phase).toBe('preparing_battles');
+            expect(game.acceptingLateQuestionPartials).toBe(true);
+
+            await new Promise(r => setTimeout(r, 15));
+            handleUpdatePartialAnswer(mockIo, { id: 's1' }, {
+                gameId: 'GRC1',
+                playerId: 'p1',
+                payload: { type: 'question', questionId: 'q1', text: 'unfinished dragon waffles' }
+            });
+
+            await prepPromise;
+            timerService.clearPhaseTimer(game);
+
+            expect(game.acceptingLateQuestionPartials).toBe(false);
+            expect(game.playerAnswers.p1.questions[0].answer).toBe('unfinished dragon waffles');
+            expect(game.playerAnswers.p1.submittedAll).toBe(true);
+            expect(game.phase).toBe('battle_get_ready');
+        });
+
+        it('accepts late submit-answer during preparing_battles grace window without double-triggering', async () => {
+            const game = makeQuestionGame('GRC2');
+            manager.addGame('GRC2', game);
+
+            const prepPromise = battleService.prepareBattlePhase(mockIo, game, { graceFlushMs: 50 });
+            expect(game.phase).toBe('preparing_battles');
+
+            handleSubmitAnswer(mockIo, { id: 's1' }, {
+                gameId: 'GRC2',
+                playerId: 'p1',
+                questionId: 'q1',
+                answer: 'final buzzer pancakes with syrup'
+            });
+
+            await prepPromise;
+            timerService.clearPhaseTimer(game);
+
+            expect(game.playerAnswers.p1.questions[0].answer).toBe('final buzzer pancakes with syrup');
+            expect(game.battleSchedule).toHaveLength(3);
+            expect(game.acceptingLateQuestionPartials).toBe(false);
+        });
+
+        it('rejects late question partial answers once the grace window closes', async () => {
+            const game = makeQuestionGame('GRC3');
+            manager.addGame('GRC3', game);
+
+            await battleService.prepareBattlePhase(mockIo, game);
+            timerService.clearPhaseTimer(game);
+
+            expect(game.acceptingLateQuestionPartials).toBe(false);
+            handleUpdatePartialAnswer(mockIo, { id: 's1' }, {
+                gameId: 'GRC3',
+                playerId: 'p1',
+                payload: { type: 'question', questionId: 'q1', text: 'too late draft' }
+            });
+
+            expect(game.partialAnswers.q1).toBeUndefined();
+            expect(game.playerAnswers.p1.questions[0].answer).toBe('::TIMEOUT::');
+        });
+
+        it('expireQuestionPhase uses the grace window and preserves late partials arriving right after timer expiry', async () => {
+            const game = makeQuestionGame('GRC4');
+            manager.addGame('GRC4', game);
+
+            const expirePromise = roundService.expireQuestionPhase(mockIo, game);
+            await new Promise(r => setTimeout(r, 20));
+            expect(game.phase).toBe('preparing_battles');
+            expect(game.acceptingLateQuestionPartials).toBe(true);
+
+            handleUpdatePartialAnswer(mockIo, { id: 's1' }, {
+                gameId: 'GRC4',
+                playerId: 'p1',
+                payload: { type: 'question', questionId: 'q1', text: 'last millisecond taco rocket' }
+            });
+
+            await expirePromise;
+            timerService.clearPhaseTimer(game);
+
+            expect(game.acceptingLateQuestionPartials).toBe(false);
+            expect(game.playerAnswers.p1.questions[0].answer).toBe('last millisecond taco rocket');
+            expect(game.phase).toBe('battle_get_ready');
         });
     });
 });

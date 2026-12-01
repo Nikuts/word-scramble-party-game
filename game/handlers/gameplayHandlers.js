@@ -7,7 +7,8 @@ import { TIMEOUT_ANSWER_PLACEHOLDER } from '../../src/lib/config.js';
 
 export function handleSubmitAnswer(io, socket, { gameId, playerId, questionId, answer }) {
     const game = manager.getGame(gameId);
-    if (game?.phase !== 'question') return;
+    const isLateGrace = game?.phase === 'preparing_battles' && Boolean(game.acceptingLateQuestionPartials);
+    if (game?.phase !== 'question' && !isLateGrace) return;
 
     const player = helpers.getAuthenticatedPlayer(game, socket, playerId);
     if (!player) return;
@@ -27,6 +28,8 @@ export function handleSubmitAnswer(io, socket, { gameId, playerId, questionId, a
     }
     
     pa.submittedAll = pa.questions.every(q => !!q.answer);
+
+    if (isLateGrace) return;
     
     const connectedIds = game.players
         .filter(p => p.socketId !== null)
@@ -50,7 +53,7 @@ export function handleUpdatePartialAnswer(io, socket, { gameId, playerId, payloa
     let key, data;
     switch (payload.type) {
         case 'question':
-            if (game.phase !== 'question') return;
+            if (game.phase !== 'question' && !(game.phase === 'preparing_battles' && game.acceptingLateQuestionPartials)) return;
             if (!game.playerAnswers[player.id]?.questions?.some(q => q.id === payload.questionId)) return;
             key = payload.questionId;
             data = payload.text;
@@ -73,6 +76,7 @@ export function handleUpdatePartialAnswer(io, socket, { gameId, playerId, payloa
             return;
     }
     if (key && data !== undefined) {
+        if (!game.partialAnswers) game.partialAnswers = {};
         game.partialAnswers[key] = data;
     }
 }

@@ -206,13 +206,16 @@ describe('Gemini Service Runtime Pipeline (Mocked SDK)', () => {
     });
 
     it('returns partial themes when dual-language generateThemes succeeds for one language only', async () => {
-        mockGenerateContent
-            .mockResolvedValueOnce({
-                text: JSON.stringify({
-                    themes: ['Haunted Bowling Alley', 'Rogue Barista Club', 'Medieval Startup Pitch']
-                })
-            })
-            .mockRejectedValue(new Error('400 INVALID_ARGUMENT: bad request'));
+        mockGenerateContent.mockImplementation(async ({ config }) => {
+            if (String(config?.systemInstruction || '').includes('English')) {
+                return {
+                    text: JSON.stringify({
+                        themes: ['Haunted Bowling Alley', 'Rogue Barista Club', 'Medieval Startup Pitch']
+                    })
+                };
+            }
+            throw new Error('400 INVALID_ARGUMENT: bad request');
+        });
 
         const result = await geminiService.generateThemes(false, false, []);
 

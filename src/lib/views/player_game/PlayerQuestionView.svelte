@@ -13,6 +13,31 @@
 
     let answers = {};
     let debounceTimer = null;
+    let pendingPartial = null;
+
+    function sendPartialPayload(partial) {
+        if (!partial?.gameId || !partial?.playerId || answers[partial.questionId]?.submitted) return;
+        sendMessage('update-partial-answer', {
+            gameId: partial.gameId,
+            playerId: partial.playerId,
+            payload: { type: 'question', questionId: partial.questionId, text: partial.text }
+        });
+    }
+
+    function flushPendingPartialAnswer() {
+        if (debounceTimer) {
+            clearTimeout(debounceTimer);
+            debounceTimer = null;
+        }
+        if (!pendingPartial) return;
+        const toFlush = pendingPartial;
+        pendingPartial = null;
+        sendPartialPayload(toFlush);
+    }
+
+    $: if (typeof timer === 'number' && timer <= 2 && pendingPartial) {
+        flushPendingPartialAnswer();
+    }
 
     $: unansweredQuestions = questions.filter(q => !answers[q.id]?.submitted);
     $: currentQuestion = unansweredQuestions[0];
@@ -48,7 +73,7 @@
     }
 
     onDestroy(() => {
-        if (debounceTimer) clearTimeout(debounceTimer);
+        flushPendingPartialAnswer();
     });
 
     onMount(() => {
@@ -79,13 +104,31 @@
         answers[questionId].text = text;
         answers = { ...answers };
 
-        if (debounceTimer) clearTimeout(debounceTimer);
+        const partial = {
+            gameId: $gameState?.id,
+            playerId: $currentPlayer?.id,
+            questionId,
+            text
+        };
+
+        if (debounceTimer) {
+            clearTimeout(debounceTimer);
+            debounceTimer = null;
+        }
+
+        if (typeof timer === 'number' && timer <= 2) {
+            pendingPartial = null;
+            sendPartialPayload(partial);
+            return;
+        }
+
+        pendingPartial = partial;
         debounceTimer = setTimeout(() => {
-            sendMessage('update-partial-answer', {
-                gameId: $gameState.id,
-                playerId: $currentPlayer.id,
-                payload: { type: 'question', questionId: questionId, text: text }
-            });
+            debounceTimer = null;
+            if (pendingPartial?.questionId === questionId && pendingPartial?.text === text) {
+                pendingPartial = null;
+            }
+            sendPartialPayload(partial);
         }, 200);
     }
 
@@ -100,6 +143,7 @@
             clearTimeout(debounceTimer);
             debounceTimer = null;
         }
+        pendingPartial = null;
 
         if (answers[currentQuestion.id]) {
             answers[currentQuestion.id].text = '';
@@ -130,6 +174,7 @@
             clearTimeout(debounceTimer);
             debounceTimer = null;
         }
+        pendingPartial = null;
 
         const answerText = answers[currentQuestion.id].text;
         answers[currentQuestion.id].submitted = true;

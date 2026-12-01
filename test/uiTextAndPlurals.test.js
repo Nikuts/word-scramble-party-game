@@ -73,5 +73,12 @@ describe('UI Text Localization & Pluralization', () => {
                 expect(dict[key]).toBeTruthy();
             }
         }
+        // Round 3 finale strings: no duplicate star glyph inside productReviewShort, clean Ukrainian genitive endings
+        expect(UI_TEXT.uk.productReviewShort).not.toContain('★');
+        expect(UI_TEXT.en.productReviewShort).not.toContain('★');
+        expect(UI_TEXT.uk.productCategoryHeader).toBe('КАТЕГОРІЯ ТОВАРУ');
+        expect(UI_TEXT.en.productCategoryHeader).toBe('PRODUCT CATEGORY');
+        expect(UI_TEXT.uk.movieTaglinePlaceholder).toContain('слогана');
+        expect(UI_TEXT.uk.newsHeadlinePlaceholder).toContain('заголовка');
     });
 });

@@ -423,6 +423,8 @@ export function resetGameForRestart(game) {
     const preservedUsedQuestions = [...new Set(game.usedQuestions || [])];
     const preservedUsedBattlePrompts = [...new Set(game.usedBattlePrompts || [])];
     const preservedUsedFinalPrompts = [...new Set(game.usedFinalPrompts || [])];
+    const preservedLastFinalRoundMode = game.lastFinalRoundMode || null;
+    const preservedUsedFinalRoundModes = [...new Set(game.usedFinalRoundModes || [])];
     const nextGameInstanceId = (game.gameInstanceId || 1) + 1;
 
     Object.assign(game, {
@@ -445,6 +447,10 @@ export function resetGameForRestart(game) {
         battleSchedule: [],
         preGeneratedBattlePrompts: [],
         finalRoundData: null,
+        finalRoundMode: null,
+        finalRoundModeCommitted: null,
+        lastFinalRoundMode: preservedLastFinalRoundMode,
+        usedFinalRoundModes: preservedUsedFinalRoundModes,
         phaseEndTime: null,
         phaseStartTime: null,
         phaseInitialDuration: null,
@@ -458,12 +464,14 @@ export function resetGameForRestart(game) {
         usedQuestions: preservedUsedQuestions,
         usedBattlePrompts: preservedUsedBattlePrompts,
         usedFinalPrompts: preservedUsedFinalPrompts,
+        acceptingLateQuestionPartials: false,
         partialAnswers: {},
         playerSeenChunks: {},
         preGeneratedFallbackWords: [],
         prefetchedRoundData: null,
         prefetchedRoundPromise: null,
         prefetchedFinalRoundPrompts: null,
+        prefetchedFinalRoundMode: null,
         prefetchedFinalRoundPromise: null,
         currentVotingBattleIndex: 0,
         playerReconnectionTimers: {},

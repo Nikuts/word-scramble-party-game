@@ -2,6 +2,7 @@ import { GoogleGenAI, Type } from "@google/genai";
 import { promises as fs } from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { normalizeFinaleMode } from './shared/finalRoundModes.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -94,7 +95,7 @@ export function buildModeToneInstructions(is18PlusMode = false, sillyMode = fals
                 theme: 'теми для дорослих (18+) у поєднанні з абсурдним гумором: пікантні, зухвалі, шалені й сюрреалістичні теми для вечірки',
                 playerQuestions: 'Режим 18+ та Кумедний режим (Silly) УВІМКНЕНО разом: запитання мають бути пікантними, зухвалими, але водночас максимально абсурдними й кумедними.',
                 battlePrompts: 'Режим 18+ та Кумедний режим (Silly) УВІМКНЕНО разом: завдання для битв мають бути дорослими, провокаційними й шалено абсурдними у світі теми.',
-                finalRound: 'Режим 18+ та Кумедний режим (Silly) УВІМКНЕНО разом: жанр і зав\'язка мають бути дорослими, зухвалими та абсурдно смішними.'
+                finalRound: 'Режим 18+ та Кумедний режим (Silly) УВІМКНЕНО разом: рубрика та опис ситуації мають бути дорослими, зухвалими й абсурдно смішними.'
             };
         }
         if (is18PlusMode) {
@@ -102,7 +103,7 @@ export function buildModeToneInstructions(is18PlusMode = false, sillyMode = fals
                 theme: 'теми для дорослих (18+), дотепні, пікантні, зухвалі та провокаційні',
                 playerQuestions: 'Режим 18+ УВІМКНЕНО: запитання мають бути дотепними, пікантними, зухвалими та провокаційними.',
                 battlePrompts: 'Режим 18+ УВІМКНЕНО: завдання для битв мають бути дорослими, пікантними, зухвалими та прив\'язаними до теми.',
-                finalRound: 'Режим 18+ УВІМКНЕНО: жанр і зав\'язка мають бути дорослими (18+), зухвалими або провокаційними.'
+                finalRound: 'Режим 18+ УВІМКНЕНО: рубрика та опис ситуації мають бути дорослими (18+), зухвалими або провокаційними.'
             };
         }
         if (sillyMode) {
@@ -110,14 +111,14 @@ export function buildModeToneInstructions(is18PlusMode = false, sillyMode = fals
                 theme: 'абсурдні, шалені, сюрреалістичні та дуже смішні теми для вечірки (наприклад: Таємне товариство ледачих котів, Вікінги в ІКЕА, Курси підвищення кваліфікації прибульців)',
                 playerQuestions: 'Кумедний режим (Silly) УВІМКНЕНО: запитання мають бути максимально абсурдними, дивними, сюрреалістичними та смішними.',
                 battlePrompts: 'Кумедний режим (Silly) УВІМКНЕНО: завдання для битв мають бути абсурдними, хаотичними, сюрреалістичними та дуже смішними у світі теми.',
-                finalRound: 'Кумедний режим (Silly) УВІМКНЕНО: жанр і зав\'язка мають бути максимально абсурдними, химерними й дотепними.'
+                finalRound: 'Кумедний режим (Silly) УВІМКНЕНО: рубрика та опис ситуації мають бути максимально абсурдними, химерними й дотепними.'
             };
         }
         return {
             theme: 'веселі, яскраві та цікаві теми для вечірки, які надихають на творчі відповіді',
             playerQuestions: 'Звичайний режим: легкі, дотепні, близькі кожному побутові й кумедні ситуації.',
             battlePrompts: 'Звичайний режим: смішні, ситуативні, динамічні завдання у світі теми.',
-            finalRound: 'Жанр і зав\'язка мають бути смішними, епічними або дотепно абсурдними.'
+            finalRound: 'Рубрика та опис ситуації мають бути смішними, яскравими або дотепно абсурдними.'
         };
     }
 
@@ -126,7 +127,7 @@ export function buildModeToneInstructions(is18PlusMode = false, sillyMode = fals
             theme: 'adult-oriented (18+) AND wildly absurd, surreal, cheeky, laugh-out-loud party game themes',
             playerQuestions: '18+ AND Silly modes are BOTH ON: questions should be cheeky, edgy, and suggestive while also wildly absurd and surreal.',
             battlePrompts: '18+ AND Silly modes are BOTH ON: battle prompts must be edgy, provocative, and chaotically absurd within the game theme.',
-            finalRound: '18+ AND Silly modes are BOTH ON: genre and premise must be adult-oriented, cheeky, and wildly absurd.'
+            finalRound: '18+ AND Silly modes are BOTH ON: category tag and premise must be adult-oriented, cheeky, and wildly absurd.'
         };
     }
     if (is18PlusMode) {
@@ -134,7 +135,7 @@ export function buildModeToneInstructions(is18PlusMode = false, sillyMode = fals
             theme: 'adult-oriented, potentially edgy, cheeky, or suggestive party game themes suitable for an 18+ audience',
             playerQuestions: '18+ mode is ON: questions should be witty, clever, edgy, cheeky, and provocative while staying fast to answer.',
             battlePrompts: '18+ mode is ON: battle prompts must be adult-oriented, cheeky, edgy, provocative, and set in the game theme.',
-            finalRound: '18+ mode is ON: the genre and premise must be adult-oriented, edgy, or provocative.'
+            finalRound: '18+ mode is ON: category tag and premise must be adult-oriented, edgy, or provocative.'
         };
     }
     if (sillyMode) {
@@ -142,14 +143,14 @@ export function buildModeToneInstructions(is18PlusMode = false, sillyMode = fals
             theme: 'wildly absurd, silly, surreal, and laugh-out-loud funny party game themes (e.g. Secret Cult of Pigeon Worshippers, Vikings at an IKEA, Alien Abduction Support Group)',
             playerQuestions: 'Silly mode is ON: questions should be wildly absurd, bizarre, surreal, and laugh-out-loud funny.',
             battlePrompts: 'Silly mode is ON: battle prompts must be wildly absurd, chaotic, surreal, and hilarious within the game theme.',
-            finalRound: 'Silly mode is ON: the genre and premise must be wildly absurd, goofy, and surreal.'
+            finalRound: 'Silly mode is ON: category tag and premise must be wildly absurd, goofy, and surreal.'
         };
     }
     return {
         theme: 'fun, broad, and imaginative party game themes that allow for many creative answers',
         playerQuestions: 'Standard party mode: relatable, playful, witty everyday scenarios that are instant to answer.',
         battlePrompts: 'Standard party mode: funny, situational, and punchy setups grounded in the game theme.',
-        finalRound: 'The genre and premise should be funny, epic, or delightfully absurd.'
+        finalRound: 'Category tag and premise should be funny, epic, or delightfully absurd.'
     };
 }
 
@@ -707,28 +708,37 @@ export async function generateRoundData(theme, language, numPlayers, numQuestion
   return null;
 }
 
+const FINAL_ROUND_PROMPT_NAMES = {
+  movie: 'finalRound',
+  product: 'finalRoundProduct',
+  news: 'finalRoundNews'
+};
+
 /**
- * Generates the "Movie Poster" prompts (genre and premise) for the final round battles.
+ * Generates prompts (genre/desk/category + premise) for the final round battles.
  * @param {string} theme The game theme.
  * @param {'en' | 'ua' | 'uk'} language The language for the content.
  * @param {number} numPrompts The number of prompts to generate.
  * @param {boolean} is18PlusMode Whether to generate adult-oriented content.
- * @param {boolean} [sillyMode] Whether to generate silly/absurd movie concepts.
+ * @param {boolean} [sillyMode] Whether to generate silly/absurd concepts.
  * @param {string[]} [avoidPrompts] Previously used final round prompts to avoid repeating.
+ * @param {'movie' | 'product' | 'news'} [mode='movie'] Finale battle mode.
  * @returns {Promise<Array<{genre: string, premise: string}> | null>}
  */
-export async function generateFinalRoundData(theme, language, numPrompts, is18PlusMode, sillyMode = false, avoidPrompts = []) {
+export async function generateFinalRoundData(theme, language, numPrompts, is18PlusMode, sillyMode = false, avoidPrompts = [], mode = 'movie') {
   const client = getAiClient();
   if (!client) {
     console.warn("AI client not available. Using fallback final round data.");
     return null;
   }
-  console.log(`Generating ${numPrompts} final round movie prompts. Theme: '${theme}', Language: ${language}, Silly: ${sillyMode}, 18+: ${is18PlusMode}`);
+  const activeMode = normalizeFinaleMode(mode);
+  const promptName = FINAL_ROUND_PROMPT_NAMES[activeMode] || 'finalRound';
+  console.log(`Generating ${numPrompts} final round (${activeMode}) prompts. Theme: '${theme}', Language: ${language}, Silly: ${sillyMode}, 18+: ${is18PlusMode}`);
 
   const isUkrainian = (language === 'ua' || language === 'uk' || language === 'Ukrainian');
   const tone = buildModeToneInstructions(is18PlusMode, sillyMode, language);
 
-  let prompt = await getPrompt('finalRound', {
+  let prompt = await getPrompt(promptName, {
       theme: sanitizeThemeForPrompt(theme),
       toneInstruction: tone.finalRound,
       numPrompts
@@ -736,9 +746,14 @@ export async function generateFinalRoundData(theme, language, numPrompts, is18Pl
 
   if (Array.isArray(avoidPrompts) && avoidPrompts.length > 0) {
       const compactAvoid = avoidPrompts.slice(-15).map(p => String(p).slice(0, 90)).join(' | ');
+      const avoidLabel = activeMode === 'product'
+          ? (isUkrainian ? 'ідеї товарів' : 'product concepts')
+          : (activeMode === 'news'
+              ? (isUkrainian ? 'новинні сюжети' : 'news stories')
+              : (isUkrainian ? 'ідеї фільмів' : 'movie prompts'));
       prompt += isUkrainian
-          ? `\nНЕ повторюйте та не перефразовуйте ці попередні ідеї фільмів: ${compactAvoid}`
-          : `\nDo NOT repeat or paraphrase these previously used movie prompts: ${compactAvoid}`;
+          ? `\nНЕ повторюйте та не перефразовуйте ці попередні ${avoidLabel}: ${compactAvoid}`
+          : `\nDo NOT repeat or paraphrase these previously used ${avoidLabel}: ${compactAvoid}`;
   }
 
   const rawText = await generateContentWithFallback(prompt, {
