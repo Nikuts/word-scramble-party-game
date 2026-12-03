@@ -64,14 +64,30 @@ describe('Validation Schemas (Zod)', () => {
     });
 
     describe('submitAnswerSchema', () => {
-        it('should validate answer submission payloads', () => {
+        it('should validate answer submission payloads with at least 5 lexical words', () => {
             const valid = submitAnswerSchema.safeParse({
                 gameId: 'ABCD',
                 playerId: 'player_123',
                 questionId: 'q_1',
-                answer: 'A funny joke answer'
+                answer: 'A very funny joke answer'
             });
             expect(valid.success).toBe(true);
+        });
+
+        it('should reject answers with fewer than 5 lexical words or punctuation padding', () => {
+            expect(submitAnswerSchema.safeParse({
+                gameId: 'ABCD',
+                playerId: 'player_123',
+                questionId: 'q_1',
+                answer: 'Too short answer'
+            }).success).toBe(false);
+
+            expect(submitAnswerSchema.safeParse({
+                gameId: 'ABCD',
+                playerId: 'player_123',
+                questionId: 'q_1',
+                answer: 'hi ! ? . ,'
+            }).success).toBe(false);
         });
 
         it('should reject answers exceeding max length', () => {

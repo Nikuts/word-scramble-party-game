@@ -412,17 +412,20 @@ export function resetGameForRestart(game) {
     if (game.playerAwayTimers) Object.values(game.playerAwayTimers).forEach(timerId => clearTimeout(timerId));
     if (game.inactivityTimeoutId) clearTimeout(game.inactivityTimeoutId);
 
-    const preservedUsedFallbackThemes = [...new Set([
+    const MAX_HISTORY_ITEMS = 250;
+    const capHistory = (items) => (items.length > MAX_HISTORY_ITEMS ? items.slice(-MAX_HISTORY_ITEMS) : items);
+
+    const preservedUsedFallbackThemes = capHistory([...new Set([
         ...(game.usedFallbackThemes || []),
         ...(game.theme ? [game.theme] : [])
-    ])];
-    const preservedUsedThemesHistory = [...new Set([
+    ])]);
+    const preservedUsedThemesHistory = capHistory([...new Set([
         ...(game.usedThemesHistory || []),
         ...(game.theme ? [game.theme] : [])
-    ])];
-    const preservedUsedQuestions = [...new Set(game.usedQuestions || [])];
-    const preservedUsedBattlePrompts = [...new Set(game.usedBattlePrompts || [])];
-    const preservedUsedFinalPrompts = [...new Set(game.usedFinalPrompts || [])];
+    ])]);
+    const preservedUsedQuestions = capHistory([...new Set(game.usedQuestions || [])]);
+    const preservedUsedBattlePrompts = capHistory([...new Set(game.usedBattlePrompts || [])]);
+    const preservedUsedFinalPrompts = capHistory([...new Set(game.usedFinalPrompts || [])]);
     const preservedLastFinalRoundMode = game.lastFinalRoundMode || null;
     const preservedUsedFinalRoundModes = [...new Set(game.usedFinalRoundModes || [])];
     const nextGameInstanceId = (game.gameInstanceId || 1) + 1;
@@ -432,9 +435,9 @@ export function resetGameForRestart(game) {
         gameInstanceId: nextGameInstanceId,
         currentRound: 0,
         theme: '',
-        sillyMode: false,
-        is18PlusMode: false,
-        slowpokeMode: false,
+        sillyMode: Boolean(game.sillyMode),
+        is18PlusMode: Boolean(game.is18PlusMode),
+        slowpokeMode: Boolean(game.slowpokeMode),
         isGeneratingThemes: false,
         geminiApiErrorCount: 0,
         answerHistory: [],

@@ -286,13 +286,13 @@
                     pointsAwarded: {
                         p1: 1000,
                         p2: 3800,
-                        p3: 400,
+                        p3: 0,
                         ...(isQuadBattle ? { p4: 1000 } : {})
                     },
                     scoreBreakdown: {
                         p1: { votes: 1, votePoints: 1000, winBonus: 0, sweepBonus: 0, rainbowBonus: 0 },
                         p2: { votes: 2, votePoints: 2000, winBonus: 800, sweepBonus: 0, rainbowBonus: 400 },
-                        p3: { votes: 0, votePoints: 0, winBonus: 0, sweepBonus: 0, rainbowBonus: 400 },
+                        p3: { votes: 0, votePoints: 0, winBonus: 0, sweepBonus: 0, rainbowBonus: 0 },
                         ...(isQuadBattle ? { p4: { votes: 1, votePoints: 1000, winBonus: 0, sweepBonus: 0, rainbowBonus: 0 } } : {})
                     },
                     royalties: [

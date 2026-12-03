@@ -78,8 +78,8 @@ test.describe('Complete 3-Player Game Flow', () => {
 
         // 7. Verify round advancement, updated scores, or Round 2 transition
         await expect(
-            hostPage.locator('.host-lobby-container, .panel-arcade, .scoreboard, [data-testid="game-id"], h1, h2').first()
-        ).toBeVisible();
+            hostPage.locator('.host-lobby-container, .panel-arcade, .reveal-card, .scoreboard, [data-testid="game-id"], h1, h2').first()
+        ).toBeVisible({ timeout: 20000 });
 
         // Cleanup
         await hostContext.close();

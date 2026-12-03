@@ -2,6 +2,9 @@
 import os from 'os';
 import crypto from 'crypto';
 import { getGame } from './manager.js';
+import { tokenizeText, formatAnswerText } from '../shared/textUtils.js';
+
+export { tokenizeText, formatAnswerText };
 
 // --- Network Helpers ---
 const PREFERRED_IFACE_REGEX = /^(wi-?fi|wlan|en0|eth0|ethernet)/i;
@@ -384,6 +387,15 @@ function sanitizeBattleHistoryForViewer(game) {
     }));
 }
 
+function computeRemainingTimerSeconds(game) {
+    if (!game) return 0;
+    if (game.isPaused) {
+        return Math.max(0, Math.round((game.pausedRemainingMs || 0) / 1000));
+    }
+    if (!game.phaseEndTime) return 0;
+    return Math.max(0, Math.round((game.phaseEndTime - Date.now()) / 1000));
+}
+
 export function getSanitizedGameState(game, viewer = { role: 'hostDisplay' }, precomputed = null) {
     if (!game) return null;
 
@@ -400,12 +412,10 @@ export function getSanitizedGameState(game, viewer = { role: 'hostDisplay' }, pr
     }));
     
     // Calculate remaining time on the server to be the source of truth.
-    // If phaseEndTime is not set, there is no active timer.
+    // If paused, preserve the frozen pausedRemainingMs countdown.
     const remainingTime = precomputed?.remainingTime !== undefined
         ? precomputed.remainingTime
-        : (game.phaseEndTime && !game.isPaused
-            ? Math.max(0, Math.round((game.phaseEndTime - Date.now()) / 1000))
-            : 0);
+        : computeRemainingTimerSeconds(game);
 
     // Explicitly build the state object that will be sent to clients.
     const sanitizedGame = {
@@ -460,9 +470,7 @@ export function broadcastGameState(io, gameId) {
             isHost: p.isHost,
             hasUsedTimeBoost: !!p.hasUsedTimeBoost,
         })),
-        remainingTime: game.phaseEndTime && !game.isPaused
-            ? Math.max(0, Math.round((game.phaseEndTime - Date.now()) / 1000))
-            : 0,
+        remainingTime: computeRemainingTimerSeconds(game),
         battleHistory: game.phase === 'results' ? sanitizeBattleHistoryForViewer(game) : [],
         ...(isVotingPhase ? { votingProjection: buildVotingProjection(game) } : {}),
         ...(isRevealPhase ? { revealBattleSchedule: buildRevealBattleSchedule(game) } : {})
@@ -492,9 +500,7 @@ export function broadcastGameState(io, gameId) {
 export function broadcastTimerTick(io, gameId) {
     const game = getGame(gameId);
     if (!game) return;
-    const remainingTime = game.phaseEndTime && !game.isPaused
-        ? Math.max(0, Math.round((game.phaseEndTime - Date.now()) / 1000))
-        : 0;
+    const remainingTime = computeRemainingTimerSeconds(game);
     io.to(gameId).emit('timer-tick', { phaseTimer: remainingTime, phase: game.phase });
 }
 
@@ -540,27 +546,7 @@ export function assignHostPlayer(game) {
     }
 }
 
-// --- Text Processing Helpers ---
-
-// A language-agnostic function to correctly tokenize text.
-// It uses a Unicode-aware regex to handle both English and Ukrainian text.
-export function tokenizeText(text) {
-    if (!text) return [];
-    // This Unicode-aware regex captures sequences of letters (including numbers and apostrophes/hyphens),
-    // sequences of 3 or more underscores, or any standalone punctuation. The 'u' flag is for Unicode.
-    const tokenizerRegex = /[\p{L}\p{N}'’`ʼ-]+|_{3,}|[.,!?;:()"-]/gu;
-    return text.match(tokenizerRegex) || [];
-}
-
-/** Formats answer string to ensure natural typographic spacing before punctuation. */
-export function formatAnswerText(text) {
-    if (!text || typeof text !== 'string') return text || '';
-    return text
-        .replace(/\s+([.,!?:;…])/gu, '$1')
-        .replace(/(^|\s)(["'“‘(\[])\s+/gu, '$1$2')
-        .replace(/\s+(["'”’)\],.:;!?…])(\s|$|[.,!?:;…])/gu, '$1$2')
-        .trim();
-}
+// --- Text Processing Helpers (re-exported from shared/textUtils.js above) ---
 
 const BALANCED_SPLIT_BOUNDARY_WORDS = new Set([
     'in', 'on', 'at', 'to', 'for', 'with', 'from', 'into', 'about', 'that', 'who', 'without',

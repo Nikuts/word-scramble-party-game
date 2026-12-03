@@ -10,20 +10,25 @@
  * @param {'en'|'uk'} lang
  */
 export async function navigateToMainMenu(page, lang = 'en') {
-    await page.goto('/');
-    
-    // Check if on initial Language Selection screen
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+
     const langBtn = page.locator(`button.btn-arcade:has-text("${lang === 'uk' ? 'Українська' : 'English'}")`);
-    try {
-        if (await langBtn.isVisible({ timeout: 2000 })) {
+    const menuBtn = page.locator('button:has-text("Host Display"), button:has-text("Join as Player"), button:has-text("Створити екран")');
+
+    // Wait for either initial Language Selection screen or Main Menu to mount (re-clicking if initial Vite dep optimization reloads once)
+    await langBtn.or(menuBtn).first().waitFor({ state: 'visible', timeout: 15000 });
+    for (let attempt = 0; attempt < 2; attempt++) {
+        if (await langBtn.isVisible()) {
             await langBtn.click();
         }
-    } catch {
-        // Language screen was not shown, already on main menu or stored in localStorage
+        try {
+            await menuBtn.first().waitFor({ state: 'visible', timeout: 5000 });
+            return;
+        } catch {
+            // Retry once if a cold Vite dep optimization triggered a single page reload
+        }
     }
-
-    // Wait for the Main Menu buttons to be visible
-    await page.locator('button:has-text("Host Display"), button:has-text("Join as Player"), button:has-text("Створити екран")').first().waitFor({ state: 'visible', timeout: 10000 });
+    await menuBtn.first().waitFor({ state: 'visible', timeout: 10000 });
 }
 
 /**
@@ -33,8 +38,8 @@ export async function navigateToMainMenu(page, lang = 'en') {
  * @param {import('@playwright/test').Page} page
  * @returns {Promise<string>} The 4-letter Game ID
  */
-export async function createHostSession(page) {
-    await navigateToMainMenu(page, 'en');
+export async function createHostSession(page, lang = 'en') {
+    await navigateToMainMenu(page, lang);
     
     // Click "Create Host Display"
     const hostBtn = page.locator('button:has-text("Host Display"), button:has-text("Створити екран")');
@@ -62,8 +67,8 @@ export async function createHostSession(page) {
  * @param {string} options.playerName
  * @param {string} [options.avatar]
  */
-export async function joinPlayerSession(page, { gameId, playerName, avatar }) {
-    await navigateToMainMenu(page, 'en');
+export async function joinPlayerSession(page, { gameId, playerName, avatar, lang = 'en' }) {
+    await navigateToMainMenu(page, lang);
 
     // Click "Join as Player"
     const joinBtn = page.locator('button:has-text("Join as Player"), button:has-text("Приєднатися як гравець")');
@@ -112,7 +117,7 @@ export async function submitAllRoundQuestions(page, playerName) {
         const submitBtn = page.locator('button.btn-arcade:has-text("Submit"), button.btn-arcade:has-text("Надіслати")');
         await submitBtn.waitFor({ state: 'visible' });
         await submitBtn.click();
-        await page.waitForTimeout(400);
+        await page.waitForTimeout(150);
 
         // Check if all questions are answered
         const isWaiting = await page.locator('text=Waiting for other players, text=Чекаємо на інших').first().isVisible().catch(() => false);
@@ -137,7 +142,7 @@ export async function submitScrambleBattleAnswer(page, wordCount = 4) {
         const btn = wordBankButtons.nth(i);
         if (await btn.isVisible()) {
             await btn.click();
-            await page.waitForTimeout(80);
+            await page.waitForTimeout(25);
         }
     }
 
@@ -163,7 +168,7 @@ export async function submitFinalBattleAnswer(page) {
         const btn = wordBankButtons.nth(i);
         if (await btn.isVisible()) {
             await btn.click();
-            await page.waitForTimeout(80);
+            await page.waitForTimeout(25);
         }
     }
 
@@ -171,7 +176,7 @@ export async function submitFinalBattleAnswer(page) {
     const taglineBox = page.locator('[data-testid="final-line-tagline"], [aria-label="Select Movie Tagline for adding words"]').first();
     if (await taglineBox.isVisible()) {
         await taglineBox.click();
-        await page.waitForTimeout(100);
+        await page.waitForTimeout(60);
     }
 
     // 3. Add words to Tagline
@@ -181,7 +186,7 @@ export async function submitFinalBattleAnswer(page) {
         const btn = wordBankButtons.nth(i);
         if (await btn.isVisible()) {
             await btn.click();
-            await page.waitForTimeout(80);
+            await page.waitForTimeout(25);
         }
     }
 
@@ -208,7 +213,7 @@ export async function submitAllPlayerBattles(page, isFinalRound = false) {
                 } else {
                     await submitScrambleBattleAnswer(page, 4);
                 }
-                await page.waitForTimeout(400);
+                await page.waitForTimeout(150);
             }
         } catch {
             // Already completed or transitioned
@@ -226,26 +231,38 @@ export async function submitAllPlayerBattles(page, isFinalRound = false) {
  * @param {number} battleCount
  */
 export async function completeAllBattlesVoting(players, hostPage, battleCount = 3) {
+    const voteBtnSelector = 'button.btn-arcade:has-text("Vote For This Answer"), button.btn-arcade:has-text("Голосувати за цю відповідь")';
     for (let i = 0; i < battleCount; i++) {
         let anyVoted = false;
         const startTime = Date.now();
         
         while (!anyVoted && Date.now() - startTime < 30000) {
             for (const p of players) {
-                const voteBtns = p.page.locator('button.btn-arcade:has-text("Vote For This Answer")');
+                const voteBtns = p.page.locator(voteBtnSelector);
                 if (await voteBtns.first().isVisible().catch(() => false)) {
                     await voteBtns.first().click();
                     anyVoted = true;
-                    await p.page.waitForTimeout(150);
+                    await p.page.waitForTimeout(100);
                 }
             }
             if (!anyVoted) {
-                await hostPage.waitForTimeout(300);
+                await hostPage.waitForTimeout(250);
             }
         }
-        
-        // Wait for the reveal duration + next battle transition
-        await hostPage.waitForTimeout(7500);
+
+        // Ensure current battle leaves voting before scanning for the next battle's vote buttons
+        const transitionStart = Date.now();
+        while (Date.now() - transitionStart < 6000) {
+            let anyVisible = false;
+            for (const p of players) {
+                if (await p.page.locator(voteBtnSelector).first().isVisible().catch(() => false)) {
+                    anyVisible = true;
+                    break;
+                }
+            }
+            if (!anyVisible) break;
+            await hostPage.waitForTimeout(200);
+        }
     }
 }
 

@@ -1,21 +1,15 @@
 import * as manager from '../manager.js';
 import * as helpers from '../helpers.js';
-import * as roundService from './roundService.js';
-import * as battleService from './battleService.js';
 import {
     GET_READY_SECONDS,
     BATTLE_GET_READY_SECONDS,
     VOTING_GET_READY_SECONDS,
-    SINGLE_BATTLE_REVEAL_SECONDS,
-    AUTO_WIN_REVEAL_SECONDS,
     SECONDS_PER_QUESTION,
     SECONDS_PER_VOTE,
     FINAL_BATTLE_SECONDS_PER_VOTE,
     SLOWPOKE_GET_READY_SECONDS,
     SLOWPOKE_BATTLE_GET_READY_SECONDS,
     SLOWPOKE_VOTING_GET_READY_SECONDS,
-    SLOWPOKE_SINGLE_BATTLE_REVEAL_SECONDS,
-    SLOWPOKE_AUTO_WIN_REVEAL_SECONDS,
     SLOWPOKE_SECONDS_PER_QUESTION,
     SLOWPOKE_SECONDS_PER_VOTE,
     SLOWPOKE_FINAL_BATTLE_SECONDS_PER_VOTE,
@@ -25,7 +19,7 @@ import {
     SLOWPOKE_FINAL_BATTLE_SECONDS_PER_ANSWER,
     QUESTIONS_PER_ROUND,
     getBattleRevealDurationSeconds
-} from '../../src/lib/config.js';
+} from '../../shared/config.js';
 
 export function getTimerValue(game, normalKey, slowpokeKey) {
     return game.slowpokeMode ? slowpokeKey : normalKey;
@@ -33,12 +27,15 @@ export function getTimerValue(game, normalKey, slowpokeKey) {
 
 /**
  * Unified phase configuration table (R1).
- * Centralizes durations, expiry callbacks, and boost eligibility.
+ * Centralizes durations, expiry callbacks, and boost eligibility without circular static service imports.
  */
 export const PHASES = {
     get_ready: {
         duration: (game) => getTimerValue(game, GET_READY_SECONDS, SLOWPOKE_GET_READY_SECONDS),
-        onExpire: (io, game) => roundService.startQuestionPhase(io, game, QUESTIONS_PER_ROUND[(game.currentRound || 1) - 1]),
+        onExpire: async (io, game) => {
+            const { startQuestionPhase } = await import('./roundService.js');
+            return startQuestionPhase(io, game, QUESTIONS_PER_ROUND[(game.currentRound || 1) - 1]);
+        },
         boostable: false,
     },
     question: {
@@ -46,7 +43,10 @@ export const PHASES = {
             const numQ = QUESTIONS_PER_ROUND[(game.currentRound || 1) - 1] || QUESTIONS_PER_ROUND[0];
             return numQ * getTimerValue(game, SECONDS_PER_QUESTION, SLOWPOKE_SECONDS_PER_QUESTION);
         },
-        onExpire: (io, game) => roundService.expireQuestionPhase(io, game),
+        onExpire: async (io, game) => {
+            const { expireQuestionPhase } = await import('./roundService.js');
+            return expireQuestionPhase(io, game);
+        },
         boostable: true,
     },
     preparing_battles: {
@@ -56,7 +56,10 @@ export const PHASES = {
     },
     battle_get_ready: {
         duration: (game) => getTimerValue(game, BATTLE_GET_READY_SECONDS, SLOWPOKE_BATTLE_GET_READY_SECONDS),
-        onExpire: (io, game) => battleService.startBattleAnsweringPhase(io, game),
+        onExpire: async (io, game) => {
+            const { startBattleAnsweringPhase } = await import('./battleService.js');
+            return startBattleAnsweringPhase(io, game);
+        },
         boostable: false,
     },
     battle_answering: {
@@ -67,12 +70,18 @@ export const PHASES = {
                 : getTimerValue(game, SECONDS_PER_BATTLE_ANSWER, SLOWPOKE_SECONDS_PER_BATTLE_ANSWER);
             return perBattle * 2;
         },
-        onExpire: (io, game) => battleService.expireBattleAnsweringPhase(io, game),
+        onExpire: async (io, game) => {
+            const { expireBattleAnsweringPhase } = await import('./battleService.js');
+            return expireBattleAnsweringPhase(io, game);
+        },
         boostable: true,
     },
     voting_get_ready: {
         duration: (game) => getTimerValue(game, VOTING_GET_READY_SECONDS, SLOWPOKE_VOTING_GET_READY_SECONDS),
-        onExpire: (io, game) => battleService.startVotingPhase(io, game),
+        onExpire: async (io, game) => {
+            const { startVotingPhase } = await import('./battleService.js');
+            return startVotingPhase(io, game);
+        },
         boostable: false,
     },
     battle_voting: {
@@ -82,7 +91,10 @@ export const PHASES = {
                 ? getTimerValue(game, FINAL_BATTLE_SECONDS_PER_VOTE, SLOWPOKE_FINAL_BATTLE_SECONDS_PER_VOTE)
                 : getTimerValue(game, SECONDS_PER_VOTE, SLOWPOKE_SECONDS_PER_VOTE);
         },
-        onExpire: (io, game) => battleService.processVoteAndStartReveal(io, game, false),
+        onExpire: async (io, game) => {
+            const { processVoteAndStartReveal } = await import('./battleService.js');
+            return processVoteAndStartReveal(io, game, false);
+        },
         boostable: false,
     },
     battle_result_reveal: {
@@ -91,7 +103,10 @@ export const PHASES = {
             const competitorCount = currentBattle?.competitors?.length || 2;
             return getBattleRevealDurationSeconds(competitorCount, Boolean(game.slowpokeMode), false);
         },
-        onExpire: (io, game) => battleService.advanceToNextBattleOrRound(io, game),
+        onExpire: async (io, game) => {
+            const { advanceToNextBattleOrRound } = await import('./battleService.js');
+            return advanceToNextBattleOrRound(io, game);
+        },
         boostable: false,
     }
 };

@@ -1,18 +1,18 @@
 <!-- src/lib/views/HostLobby.svelte -->
 <script>
-    import { t, language, sendMessage, gameState, tvMode, toggleTvMode, musicMuted, toggleMusicMuted } from '../../stores.js';
+    import { t, language, sendMessage, gameState, tvMode } from '../../stores.js';
     import { selectPluralForm } from '../../ui_text.js';
     import qrcode from 'qrcode-generator';
     import PixelAvatar from '../shared/PixelAvatar.svelte';
     import ArcadeIcon from '../shared/ArcadeIcon.svelte';
     import HexBadge from '../shared/HexBadge.svelte';
+    import HostTopHud from './host_game/HostTopHud.svelte';
     import FlyingReactionsOverlay from '../shared/FlyingReactionsOverlay.svelte';
     import ArcadeConfirmModal from '../shared/ArcadeConfirmModal.svelte';
     import { MAX_PLAYERS, MIN_PLAYERS } from '../config.js';
 
     let qrElement;
     let connectURL = '';
-    let showOrientationHint = true;
     let showCloseLobbyModal = false;
 
     $: gameLang = $gameState?.language || ($language === 'ua' || $language === 'uk' ? 'uk' : 'en');
@@ -80,82 +80,40 @@
 
 <div class="h-full max-h-full lg:h-screen-safe lg:max-h-screen-safe w-full flex flex-col justify-start lg:justify-between p-2 sm:p-3 2xl:p-5 max-w-[min(98vw,210vh)] mx-auto safe-top safe-bottom relative select-none font-sans overflow-y-auto lg:overflow-hidden box-border host-lobby-container gap-2 2xl:gap-3.5">
 
-    {#if showOrientationHint}
-        <div class="lg:hidden w-full cut-sm bg-cyan-950/90 border border-cyan-400 text-cyan-200 px-3 py-1.5 flex items-center justify-between text-xs font-display flex-shrink-0">
-            <div class="flex items-center gap-2">
-                <ArcadeIcon name="rotate" className="w-3.5 h-3.5" />
-                <span>{$t.rotateDeviceHint || 'Tip: Rotate device to landscape for full display view'}</span>
-            </div>
-            <button
-                type="button"
-                class="text-cyan-300 hover:text-white px-1.5 py-0.5 text-xs font-bold cursor-pointer"
-                on:click={() => showOrientationHint = false}
-                aria-label="Dismiss orientation hint"
-            >
-                <ArcadeIcon name="close" className="w-3.5 h-3.5" />
-            </button>
-        </div>
-    {/if}
-
     <!-- Prototype v5 Unified Top HUD Bar -->
-    <header class="flex-shrink-0 w-full flex items-center justify-between gap-2">
-        <div class="flex-1 min-w-0 min-h-[38px] sm:min-h-[42px] 2xl:min-h-[48px] cut-sm host-hud-surface border border-[color:rgba(var(--color-primary-rgb),0.65)] px-2.5 sm:px-4 2xl:px-5 py-1.5 sm:py-2 2xl:py-2.5 flex items-center justify-between gap-2">
+    <HostTopHud
+        actionLabel={$t.closeTag || 'CLOSE'}
+        actionTitle={$t.closeLobby}
+        actionAriaLabel={$t.closeLobby || 'Close Lobby'}
+        actionVariant="danger"
+        onAction={handleCloseLobby}
+    >
+        <svelte:fragment slot="left">
             <span class="sm:hidden font-display text-xs text-emerald-400 tracking-widest uppercase truncate">
                 {$t.lobbyTag || 'LOBBY'}
             </span>
             <span class="hidden sm:inline font-display text-xs sm:text-sm lg:text-base 2xl:text-lg text-slate-200 tracking-widest uppercase truncate">
                 {$t.appName || 'WORD SCRAMBLE'}
             </span>
-        </div>
+        </svelte:fragment>
 
-        <HexBadge
-            borderClass="text-amber-400/90"
-            className="px-4 sm:px-7 2xl:px-8 py-1.5 sm:py-2 flex items-center justify-center flex-shrink-0"
-        >
-            <span class="font-display text-sm sm:text-xl 2xl:text-2xl text-amber-300 tracking-widest leading-none">
-                #{$gameState?.id || '----'}
-            </span>
-        </HexBadge>
+        <svelte:fragment slot="center">
+            <HexBadge
+                borderClass="text-amber-400/90"
+                className="px-4 sm:px-7 2xl:px-8 py-1.5 sm:py-2 flex items-center justify-center flex-shrink-0"
+            >
+                <span class="font-display text-sm sm:text-xl 2xl:text-2xl text-amber-300 tracking-widest leading-none">
+                    #{$gameState?.id || '----'}
+                </span>
+            </HexBadge>
+        </svelte:fragment>
 
-        <div class="flex-1 min-w-0 min-h-[38px] sm:min-h-[42px] 2xl:min-h-[48px] cut-sm host-hud-surface border border-[color:rgba(var(--color-secondary-rgb),0.65)] px-1.5 sm:px-3 lg:px-4 2xl:px-5 py-1.5 sm:py-2 2xl:py-2.5 flex items-center justify-between gap-1 sm:gap-2">
+        <svelte:fragment slot="right-status">
             <span class="hidden sm:inline font-display text-xs sm:text-sm lg:text-base 2xl:text-lg text-emerald-400 tracking-widest uppercase truncate">
                 {$t.lobbyTag || 'LOBBY'}
             </span>
-            <div class="flex items-center gap-1 sm:gap-1.5 flex-shrink-0 ml-auto">
-                <button
-                    type="button"
-                    on:click={toggleTvMode}
-                    class="cut-sm p-1.5 sm:px-2.5 sm:py-1 lg:px-3 2xl:px-3.5 2xl:py-1.5 host-card-surface border text-xs sm:text-sm 2xl:text-base font-display transition-colors flex items-center justify-center gap-1.5 cursor-pointer flex-shrink-0 {$tvMode ? 'border-primary text-primary' : 'border-[color:var(--color-surface-border)] text-slate-300 hover:text-white'}"
-                    title={$t.tvModeDesc}
-                    aria-label={$t.tvLowPowerMode || 'Toggle TV Mode'}
-                >
-                    <ArcadeIcon name="tv" className="w-3.5 h-3.5 2xl:w-4 2xl:h-4" />
-                    <span class="hidden sm:inline">{$tvMode ? ($t.tvOn || 'TV ON') : ($t.tvOff || 'TV OFF')}</span>
-                </button>
-                <button
-                    type="button"
-                    on:click={toggleMusicMuted}
-                    class="cut-sm p-1.5 sm:px-2.5 sm:py-1.5 2xl:px-3 2xl:py-1.5 host-card-surface border transition-colors flex items-center justify-center cursor-pointer flex-shrink-0 {$musicMuted ? 'border-[color:var(--color-surface-border)] text-slate-400 hover:text-white' : 'border-emerald-400/70 text-emerald-300 hover:text-emerald-200'}"
-                    title={$musicMuted ? ($t.musicOff || 'Music Off') : ($t.musicOn || 'Music On')}
-                    aria-label={$t.toggleMusic || 'Toggle music'}
-                    aria-pressed={!$musicMuted}
-                    data-testid="music-toggle-btn"
-                >
-                    <ArcadeIcon name={$musicMuted ? 'music-off' : 'music'} className="w-3.5 h-3.5 2xl:w-4 2xl:h-4" />
-                </button>
-                <button
-                    type="button"
-                    on:click={handleCloseLobby}
-                    class="cut-sm p-1.5 lg:px-3 lg:py-1 2xl:px-3.5 2xl:py-1.5 bg-rose-950/35 border border-rose-500/45 hover:border-danger hover:bg-rose-950/80 text-rose-200 text-xs sm:text-sm 2xl:text-base font-display transition-colors cursor-pointer flex items-center justify-center gap-1.5 flex-shrink-0"
-                    title={$t.closeLobby}
-                    aria-label={$t.closeLobby || 'Close Lobby'}
-                >
-                    <ArcadeIcon name="close" className="w-3.5 h-3.5 2xl:w-4 2xl:h-4" />
-                    <span class="hidden lg:inline">{$t.closeTag || 'CLOSE'}</span>
-                </button>
-            </div>
-        </div>
-    </header>
+        </svelte:fragment>
+    </HostTopHud>
 
     <!-- Prototype v5 3-Column Bento Grid -->
     <main class="lg:flex-1 lg:min-h-0 w-full grid grid-cols-1 lg:grid-cols-12 gap-2.5 sm:gap-3 2xl:gap-4 items-stretch">
@@ -319,7 +277,7 @@
                         >
                             <div class="flex items-center gap-2 2xl:gap-3 min-w-0">
                                 <div class="{isCompactRoster ? 'w-7 h-7 2xl:w-10 2xl:h-10' : 'w-10 h-10 sm:w-11 sm:h-11 2xl:w-16 2xl:h-16'} flex-shrink-0">
-                                    <PixelAvatar avatar={p.avatar} />
+                                    <PixelAvatar avatar={p.avatar} decorative={true} />
                                 </div>
                                 <div class="min-w-0 text-left">
                                     <p class="font-display {isCompactRoster ? 'text-xs 2xl:text-sm' : 'text-xs sm:text-base 2xl:text-xl'} text-white truncate leading-tight">

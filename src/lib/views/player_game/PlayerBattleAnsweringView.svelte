@@ -1,9 +1,12 @@
 <!-- src/lib/views/player_game/PlayerBattleAnsweringView.svelte -->
 <script>
+    import { onDestroy } from 'svelte';
     import Sortable from 'sortablejs';
     import { t, language, sendMessage, sendReaction, getPartialAnswers, clearConsumedPartialAnswers, gameState } from '../../../stores.js';
     import { formatWordsLabel } from '../../../ui_text.js';
     import { getFinaleModeMeta } from '../../../../shared/finalRoundModes.js';
+    import { tokenizeText } from '../../../../shared/textUtils.js';
+    import { stripLeadingEmoji } from '../../accolades.js';
     import { formatAnswerText } from '../../utils.js';
     import SevenSegmentDisplay from '../../shared/SevenSegmentDisplay.svelte';
     import PixelAvatar from '../../shared/PixelAvatar.svelte';
@@ -16,6 +19,41 @@
 
     let battleForms = {};
     let nextAnswerWordSeq = 0;
+    let selectedReorderWordId = null;
+
+    function moveAnswerWord(battleId, wordId, delta, lineType = null) {
+        const form = battleForms[battleId];
+        if (!form) return;
+        const targetKey = form.isFinal
+            ? (lineType === 'title' ? 'titleWords' : 'taglineWords')
+            : 'answerWords';
+        const list = [...(form[targetKey] || [])];
+        const idx = list.findIndex(w => w?.id === wordId);
+        const nextIdx = idx + delta;
+        if (idx === -1 || nextIdx < 0 || nextIdx >= list.length) return;
+        const [moved] = list.splice(idx, 1);
+        list.splice(nextIdx, 0, moved);
+        form[targetKey] = list;
+        battleForms = { ...battleForms };
+        saveBattlePartial(battleId);
+    }
+
+    function handleAnswerChipKeydown(event, battleId, wordId, lineType = null) {
+        if (event.key === 'ArrowLeft') {
+            event.preventDefault();
+            moveAnswerWord(battleId, wordId, -1, lineType);
+        } else if (event.key === 'ArrowRight') {
+            event.preventDefault();
+            moveAnswerWord(battleId, wordId, 1, lineType);
+        } else if (event.key === 'Backspace' || event.key === 'Delete') {
+            event.preventDefault();
+            if (selectedReorderWordId === wordId) selectedReorderWordId = null;
+            deleteWord(wordId, battleId);
+        } else if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            selectedReorderWordId = selectedReorderWordId === wordId ? null : wordId;
+        }
+    }
 
     $: currentBattleToAnswer = battlesToAnswer[0];
 
@@ -39,11 +77,57 @@
         ensureBattleFormsInitialized(battlesToAnswer, playerId);
     }
 
-    function tokenizeSimple(text) {
-        if (!text) return [];
-        const regex = /[\p{L}\p{N}'’`ʼ-]+|_{3,}|[.,!?;:()"-]/gu;
-        return text.match(regex) || [];
+    const partialDebounceTimers = new Map();
+    const pendingPartialBattleIds = new Set();
+
+    function buildBattlePartialPayload(battleId) {
+        const form = battleForms[battleId];
+        if (!form) return null;
+
+        if (form.isFinal) {
+            const titleIds = (form.titleWords || []).map(w => w?.tileId).filter(Boolean);
+            const taglineIds = (form.taglineWords || []).map(w => w?.tileId).filter(Boolean);
+            return {
+                type: 'final_battle',
+                battleId,
+                tileIds: { title: titleIds, tagline: taglineIds }
+            };
+        }
+
+        const tileIds = (form.answerWords || []).map(w => w?.tileId).filter(Boolean);
+        return {
+            type: 'battle',
+            battleId,
+            tileIds
+        };
     }
+
+    function sendBattlePartialNow(battleId) {
+        const existingTimer = partialDebounceTimers.get(battleId);
+        if (existingTimer) {
+            clearTimeout(existingTimer);
+            partialDebounceTimers.delete(battleId);
+        }
+        pendingPartialBattleIds.delete(battleId);
+
+        const payload = buildBattlePartialPayload(battleId);
+        if (!payload || !gameId || !playerId) return;
+        sendMessage('update-partial-answer', { gameId, playerId, payload });
+    }
+
+    function flushAllPendingBattlePartials() {
+        for (const battleId of [...pendingPartialBattleIds]) {
+            sendBattlePartialNow(battleId);
+        }
+    }
+
+    $: if (typeof timer === 'number' && timer <= 2 && pendingPartialBattleIds.size > 0) {
+        flushAllPendingBattlePartials();
+    }
+
+    onDestroy(() => {
+        flushAllPendingBattlePartials();
+    });
 
     function countVocabularyWords(words) {
         return (words || []).filter(w => w && /[\p{L}\p{N}]/u.test(w.text)).length;
@@ -117,7 +201,7 @@
                 const premiseText = battle.formatConfig?.premise || battle.premise || '';
                 const headerText = battle.formatConfig?.genre || battle.genre || '';
                 const fallbackPrompt = isMultiLine ? `${headerText} ${premiseText}`.trim() : (battle.prompt || '');
-                promptWords = tokenizeSimple(fallbackPrompt).map((tok, i) => ({
+                promptWords = tokenizeText(fallbackPrompt).map((tok, i) => ({
                     id: `pt-${battle.id}-${i}`,
                     tileId: `p_${i}`,
                     text: tok,
@@ -332,36 +416,36 @@
     }
 
     function saveBattlePartial(battleId) {
-        const form = battleForms[battleId];
-        if (!form) return;
-
-        let payload;
-        if (form.isFinal) {
-            const titleIds = (form.titleWords || []).map(w => w?.tileId).filter(Boolean);
-            const taglineIds = (form.taglineWords || []).map(w => w?.tileId).filter(Boolean);
-            payload = {
-                type: 'final_battle',
-                battleId: battleId,
-                tileIds: { title: titleIds, tagline: taglineIds },
-                title: formatWordTokens(form.titleWords),
-                tagline: formatWordTokens(form.taglineWords),
-            };
-        } else {
-            const tileIds = (form.answerWords || []).map(w => w?.tileId).filter(Boolean);
-            payload = {
-                type: 'battle',
-                battleId: battleId,
-                tileIds,
-                answer: formatWordTokens(form.answerWords),
-            };
+        if (!battleForms[battleId]) return;
+        const existingTimer = partialDebounceTimers.get(battleId);
+        if (existingTimer) {
+            clearTimeout(existingTimer);
+            partialDebounceTimers.delete(battleId);
         }
 
-        sendMessage('update-partial-answer', { gameId: gameId, playerId: playerId, payload });
+        if (typeof timer === 'number' && timer <= 2) {
+            sendBattlePartialNow(battleId);
+            return;
+        }
+
+        pendingPartialBattleIds.add(battleId);
+        const timerId = setTimeout(() => {
+            partialDebounceTimers.delete(battleId);
+            sendBattlePartialNow(battleId);
+        }, 180);
+        partialDebounceTimers.set(battleId, timerId);
     }
 
     function submitBattleAnswer(battleId) {
         const form = battleForms[battleId];
         if (!form) return;
+
+        const existingTimer = partialDebounceTimers.get(battleId);
+        if (existingTimer) {
+            clearTimeout(existingTimer);
+            partialDebounceTimers.delete(battleId);
+        }
+        pendingPartialBattleIds.delete(battleId);
 
         let answer;
         let tileIds;
@@ -413,12 +497,13 @@
         {@const battleForm = battleForms[battle.id]}
         {@const finaleMeta = battleForm?.isFinal ? getFinaleModeMeta(battle, $t) : null}
         {@const hasAnswerWords = battleForm ? (battleForm.isFinal ? (countVocabularyWords(battleForm.titleWords) > 0 && countVocabularyWords(battleForm.taglineWords) > 0) : countVocabularyWords(battleForm.answerWords) > 0) : false}
+        {@const rawCrestText = battleForm.isFinal ? finaleMeta.crestLabel : (battle.competitors.length === 4 ? ($t.quadLabel || '4-WAY BRAWL') : (battle.competitors.length === 3 ? ($t.brawlLabel || '3-WAY BRAWL') : ($t.battleShort || 'BATTLE')))}
 
         <header class="flex flex-row items-center justify-between gap-2 flex-shrink-0 pt-0.5 mb-2.5">
-            <div class="fighter-crest bg-pink-950/90 border border-pink-400 text-pink-200 text-xs sm:text-sm">
-                <ArcadeIcon name="sword" className="w-3.5 h-3.5" />
-                <span>
-                    {battleForm.isFinal ? finaleMeta.crestLabel : (battle.competitors.length === 4 ? ($t.quadLabel || '4-WAY BRAWL') : (battle.competitors.length === 3 ? ($t.brawlLabel || '3-WAY BRAWL') : ($t.battleShort || 'BATTLE')))} {currentBattleNum}/{totalAssigned}
+            <div class="fighter-crest bg-pink-950/90 border border-pink-400 text-pink-200 text-xs sm:text-sm min-w-0 truncate">
+                <ArcadeIcon name="sword" className="w-3.5 h-3.5 flex-shrink-0" />
+                <span class="truncate">
+                    {stripLeadingEmoji(rawCrestText)} {currentBattleNum}/{totalAssigned}
                 </span>
             </div>
             <SevenSegmentDisplay time={timer} showLabel={false} size="sm" />
@@ -429,8 +514,8 @@
             <div class="grid grid-cols-1 md:grid-cols-12 gap-3.5 items-start pb-6">
                 <!-- Prompt + Answer Dropzone(s) -->
                 <div class="order-1 md:col-span-5 md:col-start-1 md:row-start-1 space-y-2.5">
-                    <div class="bg-[#131126] border-2 border-[#332e59] cut-md p-3">
-                        <div class="flex items-center justify-between mb-1.5">
+                    <div class="bg-[#131126] border-2 border-[#332e59] cut-md p-2.5 sm:p-3">
+                        <div class="flex items-center justify-between gap-2 mb-1">
                             <span class="text-xs font-display {finaleMeta?.isNews ? 'text-rose-300' : (finaleMeta?.isProduct ? 'text-amber-300' : 'text-pink-300')} uppercase tracking-widest inline-flex items-center gap-1.5">
                                 {#if finaleMeta?.isNews}
                                     <span class="px-1.5 py-0.5 bg-rose-600 text-white text-[10px] leading-none cut-sm">● {$t.liveBadge || 'LIVE'}</span>
@@ -442,29 +527,29 @@
                                 type="button"
                                 on:click={handleTimeBoost}
                                 disabled={hasUsedTimeBoost}
-                                class="cut-sm px-2.5 py-1 border font-mono text-xs font-bold uppercase transition-colors inline-flex items-center gap-1 {
+                                class="cut-sm min-h-[38px] px-3 py-1.5 border font-mono text-xs font-bold uppercase transition-colors inline-flex items-center gap-1.5 flex-shrink-0 {
                                     hasUsedTimeBoost
                                     ? 'bg-neutral-900 border-neutral-600 text-slate-400 opacity-75 cursor-not-allowed'
                                     : 'bg-amber-950/80 border-amber-400 text-amber-200 hover:bg-amber-900 cursor-pointer'
                                 }"
                             >
-                                <ArcadeIcon name="clock" className="w-3 h-3" />
+                                <ArcadeIcon name="clock" className="w-3.5 h-3.5" />
                                 <span>{$t.timeBoost || '+30s'} ({hasUsedTimeBoost ? '0' : '1'})</span>
                             </button>
                         </div>
 
-                        <div class="text-sm sm:text-base font-sans font-bold text-slate-100 text-center leading-snug py-1">
+                        <div class="text-sm sm:text-base font-sans font-bold text-slate-100 text-center leading-snug py-0.5">
                             {#if battleForm.isFinal && (battle.genre || battle.formatConfig?.genre)}
-                                <p class="font-display text-sm {finaleMeta?.isNews ? 'text-rose-300' : 'text-amber-300'} uppercase tracking-wider mb-1">{battle.genre || battle.formatConfig?.genre}</p>
+                                <p class="font-display text-xs sm:text-sm {finaleMeta?.isNews ? 'text-rose-300' : 'text-amber-300'} uppercase tracking-wider mb-1">{battle.genre || battle.formatConfig?.genre}</p>
                             {/if}
-                            <div class="flex flex-wrap items-baseline justify-center gap-x-1.5 gap-y-1">
+                            <div class="flex flex-wrap items-center justify-center gap-x-1 gap-y-1">
                                 {#each getPromptWordGroups(battleForm.promptWords, battle, battleForm.isFinal) as group (group[0].id)}
-                                    <span class="inline-flex items-baseline">
+                                    <span class="inline-flex items-center">
                                         {#each group as word (word.id)}
                                             <button
                                                 type="button"
                                                 on:click={() => addWordToAnswer(word, battle.id)}
-                                                class="hover:text-cyan-300 hover:underline transition-colors cursor-pointer text-left inline bg-transparent p-0 border-0 font-bold text-sm sm:text-base"
+                                                class="min-h-[32px] px-1.5 py-1 cut-sm hover:bg-cyan-950/60 hover:text-cyan-300 active:bg-cyan-900/80 transition-colors cursor-pointer text-left inline-flex items-center bg-transparent border-0 font-bold text-sm sm:text-base leading-none"
                                                 title={$t.promptWordsLabel || 'Tap to use prompt word'}
                                             >
                                                 {word.text}
@@ -486,66 +571,102 @@
                     <div>
                         {#if battleForm.isFinal}
                             {@const finalVocabCount = countVocabularyWords([...battleForm.titleWords, ...battleForm.taglineWords])}
-                            <div class="flex items-center justify-between text-xs font-display uppercase tracking-widest text-slate-400 mb-1">
-                                <span class="{battleForm.activeLine === 'title' ? 'text-pink-300' : ''}">{finaleMeta.line1Label}</span>
+                            <div class="flex items-center justify-between gap-2 text-xs font-display uppercase tracking-widest text-slate-400 mb-1">
+                                <button
+                                    type="button"
+                                    on:click={() => battleForms[battle.id].activeLine = 'title'}
+                                    aria-pressed={battleForm.activeLine === 'title'}
+                                    class="min-h-[32px] px-2 py-0.5 cut-sm border text-left cursor-pointer transition-colors {battleForm.activeLine === 'title' ? 'text-pink-200 border-pink-400 bg-pink-950/50' : 'text-slate-300 border-[#332e59] bg-[#131126] hover:border-slate-500'}"
+                                >
+                                    {finaleMeta.line1Label}
+                                </button>
                                 <div class="flex items-center gap-2">
                                     <span class="text-xs text-slate-400 font-mono">{finalVocabCount} {getWordCountLabel(finalVocabCount, $t)}</span>
                                     {#if battleForm.titleWords.length > 0}
-                                        <button type="button" class="text-rose-400 hover:text-rose-300 font-sans text-xs cursor-pointer font-bold" on:click={() => clearLine(battle.id, 'title')}>✕ {$t.clear || 'Clear'}</button>
+                                        <button type="button" class="min-h-[32px] px-2 text-rose-400 hover:text-rose-300 font-sans text-xs cursor-pointer font-bold" on:click={() => clearLine(battle.id, 'title')}>✕ {$t.clear || 'Clear'}</button>
                                     {/if}
                                 </div>
                             </div>
+                            <!-- svelte-ignore a11y-click-events-have-key-events a11y-no-noninteractive-element-interactions -->
                             <div
-                                role="button"
-                                tabindex="0"
                                 data-testid="final-line-title"
-                                aria-label="Select {finaleMeta.line1Label} for adding words"
+                                role="group"
+                                aria-label={finaleMeta.line1Label}
                                 use:sortableList={battleForm.titleWords}
                                 on:listUpdated={e => handleListUpdate(e.detail, battle.id, 'title')}
-                                class="w-full text-left min-h-[3rem] p-2.5 cut-sm bg-[#070610] border-2 border-dashed flex flex-wrap gap-1.5 items-center mb-2 cursor-pointer {battleForm.activeLine === 'title' ? 'border-pink-400 bg-pink-950/15' : 'border-[#332e59]'}"
                                 on:click={() => battleForms[battle.id].activeLine = 'title'}
-                                on:keydown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); battleForms[battle.id].activeLine = 'title'; } }}
+                                class="w-full text-left min-h-[3.5rem] p-2.5 cut-sm bg-[#070610] border-2 border-dashed flex flex-wrap gap-1.5 items-center mb-2 cursor-pointer {battleForm.activeLine === 'title' ? 'border-pink-400 bg-pink-950/15' : 'border-[#332e59]'}"
                             >
                                 {#if battleForm.titleWords.length === 0}
                                     <span class="text-xs sm:text-sm text-slate-500 italic pl-1">{finaleMeta.line1Placeholder}</span>
                                 {/if}
-                                {#each battleForm.titleWords as word (word.id)}
+                                {#each battleForm.titleWords as word, wIdx (word.id)}
                                     <div class="answer-word keycap-answer">
-                                        <span>{word.text}</span>
-                                        <button type="button" class="delete-word-btn text-pink-300 hover:text-white font-bold ml-1 cursor-pointer text-sm" on:click|stopPropagation={() => deleteWord(word.id, battle.id)}>&times;</button>
+                                        {#if selectedReorderWordId === word.id && wIdx > 0}
+                                            <button type="button" class="delete-word-btn text-cyan-300 hover:text-white px-1 min-w-[24px] min-h-[24px]" aria-label={$t.moveLeft || 'Move left'} on:click|stopPropagation={() => moveAnswerWord(battle.id, word.id, -1, 'title')}>&lsaquo;</button>
+                                        {/if}
+                                        <span
+                                            tabindex="0"
+                                            role="button"
+                                            aria-label={word.text}
+                                            on:click|stopPropagation={() => { selectedReorderWordId = selectedReorderWordId === word.id ? null : word.id; }}
+                                            on:keydown={(e) => handleAnswerChipKeydown(e, battle.id, word.id, 'title')}
+                                            class="focus:outline-none focus-visible:underline"
+                                        >{word.text}</span>
+                                        {#if selectedReorderWordId === word.id && wIdx < battleForm.titleWords.length - 1}
+                                            <button type="button" class="delete-word-btn text-cyan-300 hover:text-white px-1 min-w-[24px] min-h-[24px]" aria-label={$t.moveRight || 'Move right'} on:click|stopPropagation={() => moveAnswerWord(battle.id, word.id, 1, 'title')}>&rsaquo;</button>
+                                        {/if}
+                                        <button type="button" class="delete-word-btn text-pink-300 hover:text-white font-bold ml-0.5 cursor-pointer text-sm min-w-[24px] min-h-[24px]" aria-label={($t.removeWord || 'Remove {word}').replace('{word}', word.text)} on:click|stopPropagation={() => deleteWord(word.id, battle.id)}>&times;</button>
                                     </div>
                                 {/each}
                             </div>
 
-                            <div class="flex items-center justify-between text-xs font-display uppercase tracking-widest text-slate-400 mb-1">
-                                <span class="inline-flex items-center gap-1.5 {battleForm.activeLine === 'tagline' ? 'text-pink-300' : ''}">
+                            <div class="flex items-center justify-between gap-2 text-xs font-display uppercase tracking-widest text-slate-400 mb-1">
+                                <button
+                                    type="button"
+                                    on:click={() => battleForms[battle.id].activeLine = 'tagline'}
+                                    aria-pressed={battleForm.activeLine === 'tagline'}
+                                    class="min-h-[32px] px-2 py-0.5 cut-sm border text-left cursor-pointer transition-colors inline-flex items-center gap-1.5 {battleForm.activeLine === 'tagline' ? 'text-pink-200 border-pink-400 bg-pink-950/50' : 'text-slate-300 border-[#332e59] bg-[#131126] hover:border-slate-500'}"
+                                >
                                     <span>{finaleMeta.line2Label}</span>
                                     {#if finaleMeta?.isProduct}
                                         <span class="text-amber-300 tracking-tighter">★☆☆☆☆</span>
                                     {/if}
-                                </span>
+                                </button>
                                 {#if battleForm.taglineWords.length > 0}
-                                    <button type="button" class="text-rose-400 hover:text-rose-300 font-sans text-xs cursor-pointer font-bold" on:click={() => clearLine(battle.id, 'tagline')}>✕ {$t.clear || 'Clear'}</button>
+                                    <button type="button" class="min-h-[32px] px-2 text-rose-400 hover:text-rose-300 font-sans text-xs cursor-pointer font-bold" on:click={() => clearLine(battle.id, 'tagline')}>✕ {$t.clear || 'Clear'}</button>
                                 {/if}
                             </div>
+                            <!-- svelte-ignore a11y-click-events-have-key-events a11y-no-noninteractive-element-interactions -->
                             <div
-                                role="button"
-                                tabindex="0"
                                 data-testid="final-line-tagline"
-                                aria-label="Select {finaleMeta.line2Label} for adding words"
+                                role="group"
+                                aria-label={finaleMeta.line2Label}
                                 use:sortableList={battleForm.taglineWords}
                                 on:listUpdated={e => handleListUpdate(e.detail, battle.id, 'tagline')}
-                                class="w-full text-left min-h-[3rem] p-2.5 cut-sm bg-[#070610] border-2 border-dashed flex flex-wrap gap-1.5 items-center cursor-pointer {battleForm.activeLine === 'tagline' ? 'border-pink-400 bg-pink-950/15' : 'border-[#332e59]'}"
                                 on:click={() => battleForms[battle.id].activeLine = 'tagline'}
-                                on:keydown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); battleForms[battle.id].activeLine = 'tagline'; } }}
+                                class="w-full text-left min-h-[3.5rem] p-2.5 cut-sm bg-[#070610] border-2 border-dashed flex flex-wrap gap-1.5 items-center cursor-pointer {battleForm.activeLine === 'tagline' ? 'border-pink-400 bg-pink-950/15' : 'border-[#332e59]'}"
                             >
                                 {#if battleForm.taglineWords.length === 0}
                                     <span class="text-xs sm:text-sm text-slate-500 italic pl-1">{finaleMeta.line2Placeholder}</span>
                                 {/if}
-                                {#each battleForm.taglineWords as word (word.id)}
+                                {#each battleForm.taglineWords as word, wIdx (word.id)}
                                     <div class="answer-word keycap-answer">
-                                        <span>{word.text}</span>
-                                        <button type="button" class="delete-word-btn text-pink-300 hover:text-white font-bold ml-1 cursor-pointer text-sm" on:click|stopPropagation={() => deleteWord(word.id, battle.id)}>&times;</button>
+                                        {#if selectedReorderWordId === word.id && wIdx > 0}
+                                            <button type="button" class="delete-word-btn text-cyan-300 hover:text-white px-1 min-w-[24px] min-h-[24px]" aria-label={$t.moveLeft || 'Move left'} on:click|stopPropagation={() => moveAnswerWord(battle.id, word.id, -1, 'tagline')}>&lsaquo;</button>
+                                        {/if}
+                                        <span
+                                            tabindex="0"
+                                            role="button"
+                                            aria-label={word.text}
+                                            on:click|stopPropagation={() => { selectedReorderWordId = selectedReorderWordId === word.id ? null : word.id; }}
+                                            on:keydown={(e) => handleAnswerChipKeydown(e, battle.id, word.id, 'tagline')}
+                                            class="focus:outline-none focus-visible:underline"
+                                        >{word.text}</span>
+                                        {#if selectedReorderWordId === word.id && wIdx < battleForm.taglineWords.length - 1}
+                                            <button type="button" class="delete-word-btn text-cyan-300 hover:text-white px-1 min-w-[24px] min-h-[24px]" aria-label={$t.moveRight || 'Move right'} on:click|stopPropagation={() => moveAnswerWord(battle.id, word.id, 1, 'tagline')}>&rsaquo;</button>
+                                        {/if}
+                                        <button type="button" class="delete-word-btn text-pink-300 hover:text-white font-bold ml-0.5 cursor-pointer text-sm min-w-[24px] min-h-[24px]" aria-label={($t.removeWord || 'Remove {word}').replace('{word}', word.text)} on:click|stopPropagation={() => deleteWord(word.id, battle.id)}>&times;</button>
                                     </div>
                                 {/each}
                             </div>
@@ -555,22 +676,37 @@
                                 <div class="flex items-center gap-2">
                                     <span class="text-xs text-slate-400 font-mono">{countVocabularyWords(battleForm.answerWords)} {getWordCountLabel(countVocabularyWords(battleForm.answerWords), $t)}</span>
                                     {#if battleForm.answerWords.length > 0}
-                                        <button type="button" class="text-rose-400 hover:text-rose-300 font-sans text-xs cursor-pointer font-bold" on:click={() => clearLine(battle.id)}>✕ {$t.clear || 'Clear'}</button>
+                                        <button type="button" class="min-h-[32px] px-2 text-rose-400 hover:text-rose-300 font-sans text-xs cursor-pointer font-bold" on:click={() => clearLine(battle.id)}>✕ {$t.clear || 'Clear'}</button>
                                     {/if}
                                 </div>
                             </div>
                             <div
+                                role="group"
+                                aria-label={$t.yourAnswer || 'YOUR ANSWER'}
                                 use:sortableList={battleForm.answerWords}
                                 on:listUpdated={e => handleListUpdate(e.detail, battle.id)}
-                                class="w-full min-h-[3.75rem] p-3 cut-md bg-[#070610] border-2 border-dashed border-pink-400/75 flex flex-wrap gap-1.5 items-center"
+                                class="w-full min-h-[4.5rem] p-2.5 cut-md bg-[#070610] border-2 border-dashed border-pink-400/75 flex flex-wrap gap-1.5 items-center"
                             >
                                 {#if battleForm.answerWords.length === 0}
                                     <span class="text-xs sm:text-sm text-slate-500 italic pl-1">{$t.clickWordsHint || 'Tap words below to build your punchline!'}</span>
                                 {/if}
-                                {#each battleForm.answerWords as word (word.id)}
+                                {#each battleForm.answerWords as word, wIdx (word.id)}
                                     <div class="answer-word keycap-answer">
-                                        <span>{word.text}</span>
-                                        <button type="button" class="delete-word-btn text-pink-300 hover:text-white font-bold ml-1 cursor-pointer text-base" on:click|stopPropagation={() => deleteWord(word.id, battle.id)}>&times;</button>
+                                        {#if selectedReorderWordId === word.id && wIdx > 0}
+                                            <button type="button" class="delete-word-btn text-cyan-300 hover:text-white px-1 min-w-[24px] min-h-[24px]" aria-label={$t.moveLeft || 'Move left'} on:click|stopPropagation={() => moveAnswerWord(battle.id, word.id, -1)}>&lsaquo;</button>
+                                        {/if}
+                                        <span
+                                            tabindex="0"
+                                            role="button"
+                                            aria-label={word.text}
+                                            on:click|stopPropagation={() => { selectedReorderWordId = selectedReorderWordId === word.id ? null : word.id; }}
+                                            on:keydown={(e) => handleAnswerChipKeydown(e, battle.id, word.id)}
+                                            class="focus:outline-none focus-visible:underline"
+                                        >{word.text}</span>
+                                        {#if selectedReorderWordId === word.id && wIdx < battleForm.answerWords.length - 1}
+                                            <button type="button" class="delete-word-btn text-cyan-300 hover:text-white px-1 min-w-[24px] min-h-[24px]" aria-label={$t.moveRight || 'Move right'} on:click|stopPropagation={() => moveAnswerWord(battle.id, word.id, 1)}>&rsaquo;</button>
+                                        {/if}
+                                        <button type="button" class="delete-word-btn text-pink-300 hover:text-white font-bold ml-0.5 cursor-pointer text-base min-w-[24px] min-h-[24px]" aria-label={($t.removeWord || 'Remove {word}').replace('{word}', word.text)} on:click|stopPropagation={() => deleteWord(word.id, battle.id)}>&times;</button>
                                     </div>
                                 {/each}
                             </div>
@@ -588,7 +724,7 @@
                                 type="button"
                                 on:click={() => undoLastWord(battle.id)}
                                 disabled={!battleForm.undoStack || battleForm.undoStack.length === 0}
-                                class="cut-sm px-2.5 py-1 bg-[#131126] border border-[#332e59] text-slate-200 font-display text-xs transition-colors disabled:opacity-50 disabled:text-slate-400 disabled:cursor-not-allowed hover:border-cyan-400 cursor-pointer inline-flex items-center gap-1"
+                                class="cut-sm min-h-[36px] px-3 py-1.5 bg-[#131126] border border-[#332e59] text-slate-200 font-display text-xs transition-colors disabled:opacity-50 disabled:text-slate-400 disabled:cursor-not-allowed hover:border-cyan-400 cursor-pointer inline-flex items-center gap-1"
                             >
                                 <ArcadeIcon name="undo" className="w-3.5 h-3.5" />
                                 <span>{$t.undo || 'Undo'}</span>
@@ -596,7 +732,7 @@
                             <button
                                 type="button"
                                 on:click={() => shuffleBank(battle.id)}
-                                class="cut-sm px-2.5 py-1 bg-[#131126] border border-[#332e59] text-slate-200 font-display text-xs hover:border-cyan-400 transition-colors cursor-pointer inline-flex items-center gap-1"
+                                class="cut-sm min-h-[36px] px-3 py-1.5 bg-[#131126] border border-[#332e59] text-slate-200 font-display text-xs hover:border-cyan-400 transition-colors cursor-pointer inline-flex items-center gap-1"
                             >
                                 <ArcadeIcon name="shuffle" className="w-3.5 h-3.5" />
                                 <span>{$t.shuffleBank || 'Shuffle'}</span>
@@ -604,13 +740,13 @@
                         </div>
                     </div>
 
-                    <div class="p-3.5 cut-md bg-[#131126] border-2 border-[#332e59] flex flex-wrap content-start gap-2 justify-center">
+                    <div class="p-3.5 cut-md bg-[#131126] border-2 border-[#332e59] flex flex-wrap content-start gap-2 justify-center word-bank-container">
                         {#each battleForm.wordBankWords as word (word.id)}
                             <button
                                 type="button"
                                 data-testid="word-bank-chip"
                                 on:click={() => addWordToAnswer(word, battle.id)}
-                                class="word-bank-chip keycap-bank"
+                                class="word-bank-chip keycap-bank min-h-[36px]"
                             >
                                 {word.text}
                             </button>
@@ -649,7 +785,7 @@
                     class="cut-sm w-full py-2.5 px-4 bg-[#1c1936] hover:bg-pink-950/80 border-2 border-pink-400 text-pink-200 flex items-center justify-center gap-3 cursor-pointer transition-colors active:scale-95"
                 >
                     <div class="w-8 h-8 flex-shrink-0">
-                        <PixelAvatar avatar={currentPlayerObj?.avatar || '🦊'} />
+                        <PixelAvatar avatar={currentPlayerObj?.avatar || '🦊'} decorative={true} />
                     </div>
                     <span class="font-display text-xs sm:text-sm uppercase tracking-wider">
                         {$t.sendAvatarReaction || $t.sendReaction || 'Send Avatar Reaction'}

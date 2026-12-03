@@ -4,8 +4,9 @@
     import SevenSegmentDisplay from '../../shared/SevenSegmentDisplay.svelte';
     import ArcadeIcon from '../../shared/ArcadeIcon.svelte';
     import SvgReactionButtons from '../../shared/SvgReactionButtons.svelte';
-    import { TIMEOUT_ANSWER_PLACEHOLDER } from '../../../../shared/config.js';
     import { getFinaleModeMeta } from '../../../../shared/finalRoundModes.js';
+    import { formatBattleAnswerDisplay, formatBattleAnswerText } from '../../../../shared/textUtils.js';
+    import { stripLeadingEmoji } from '../../accolades.js';
 
     export let timer;
     export let battle;
@@ -40,20 +41,7 @@
     }
 
     function renderAnswer(answer, meta = null) {
-        if (typeof answer === 'string') {
-            if (answer === TIMEOUT_ANSWER_PLACEHOLDER) return `(${$t.noAnswerSubmitted})`;
-            return answer;
-        }
-        if (typeof answer === 'object' && answer !== null && (answer.title || answer.tagline)) {
-            let title = (answer.title || '...').trim();
-            let tagline = (answer.tagline || '...').trim();
-            if (title === TIMEOUT_ANSWER_PLACEHOLDER) title = `(${$t.noAnswerSubmitted})`;
-            if (tagline === TIMEOUT_ANSWER_PLACEHOLDER || tagline === '') tagline = '...';
-            const l1 = meta?.line1ShortLabel || ($t.title || 'Title');
-            const l2 = meta?.line2ShortLabel || ($t.tagline || 'Tagline');
-            return `${l1}: ${title}\n${l2}: ${tagline}`;
-        }
-        return `(${$t.noAnswerSubmitted})`;
+        return formatBattleAnswerText(answer, { finaleMeta: meta, dict: $t });
     }
 
     const cardStyles = [
@@ -70,11 +58,11 @@
     <header class="flex items-center justify-between gap-2 mb-2 flex-shrink-0 bg-[#131126] border border-[#332e59] cut-sm px-3 py-1.5">
         <span class="fighter-crest text-[11px] font-display bg-purple-950 text-purple-300 border border-purple-400/60 min-w-0 truncate">
             {#if compCount === 4}
-                {$t.quadLabel || '4-WAY BRAWL'}
+                {stripLeadingEmoji($t.quadLabel || '4-WAY BRAWL')}
             {:else if compCount === 3}
-                {$t.brawlLabel || '3-WAY BRAWL'}
+                {stripLeadingEmoji($t.brawlLabel || '3-WAY BRAWL')}
             {:else}
-                {$t.duoLabel || '1-ON-1 SHOWDOWN'}
+                {stripLeadingEmoji($t.duoLabel || '1-ON-1 SHOWDOWN')}
             {/if}
         </span>
         <SevenSegmentDisplay time={timer} showLabel={false} size="sm" />
@@ -114,8 +102,9 @@
                                 </span>
                             </div>
                             {#if isObjAnswer}
-                                {@const fTitle = (opt.answer.title === TIMEOUT_ANSWER_PLACEHOLDER || !opt.answer.title) ? `(${$t.noAnswerSubmitted})` : opt.answer.title.trim()}
-                                {@const fTagline = (opt.answer.tagline === TIMEOUT_ANSWER_PLACEHOLDER || !opt.answer.tagline?.trim()) ? '...' : opt.answer.tagline.trim()}
+                                {@const formattedObj = formatBattleAnswerDisplay(opt.answer, { timeoutLabel: `(${$t.noAnswerSubmitted})` })}
+                                {@const fTitle = formattedObj.title}
+                                {@const fTagline = formattedObj.tagline}
                                 <div class="text-left text-base sm:text-lg font-bold text-slate-100 break-words leading-relaxed min-h-[4.25rem] flex flex-col justify-center gap-1.5 bg-[#070610] p-3.5 cut-sm border border-[#332e59]">
                                     <div>
                                         <span class="font-display {finaleMeta?.isNews ? 'text-rose-300' : (finaleMeta?.isProduct ? 'text-amber-300' : 'text-cyan-300')} mr-1.5 text-xs uppercase">{finaleMeta?.line1ShortLabel || ($t.title || 'Title')}:</span>

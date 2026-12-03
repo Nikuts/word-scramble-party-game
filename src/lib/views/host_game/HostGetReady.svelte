@@ -49,9 +49,15 @@
         : (isBattleGetReady ? 'bg-fuchsia-950/90 border-fuchsia-400 text-fuchsia-300' : (isVotingGetReady ? 'bg-emerald-950/90 border-emerald-400 text-emerald-300' : 'bg-cyan-950/90 border-cyan-400 text-cyan-300'));
 
     $: sortedPlayers = [...$gamePlayers].sort((a, b) => ((b.score || 0) - (a.score || 0)));
+    $: hasAnyScore = sortedPlayers.some(p => Math.round(animatedScores[p.id] ?? p.score ?? 0) > 0);
     $: maxPlayerScore = Math.max(1, ...sortedPlayers.map(p => Math.round(animatedScores[p.id] ?? p.score ?? 0)));
     $: isTwoColumnStandings = sortedPlayers.length > 7;
     $: halfIndex = Math.ceil(sortedPlayers.length / 2);
+
+    function getRank(pScore) {
+        if (!hasAnyScore) return 1;
+        return sortedPlayers.filter(pl => Math.round(animatedScores[pl.id] ?? pl.score ?? 0) > pScore).length + 1;
+    }
 </script>
 
 <!-- Prototype v5 Split-Stage Get Ready + Live Standings -->
@@ -96,35 +102,40 @@
             {#if isTwoColumnStandings}
                 <div class="w-full grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <div class="flex flex-col gap-1.5 2xl:gap-2">
-                        {#each sortedPlayers.slice(0, halfIndex) as p, idx (p.id)}
+                        {#each sortedPlayers.slice(0, halfIndex) as p (p.id)}
                             {@const pScore = Math.round(animatedScores[p.id] ?? p.score ?? 0)}
+                            {@const rank = getRank(pScore)}
                             {@const fillPct = pScore > 0 ? Math.max(6, Math.round((pScore / maxPlayerScore) * 100)) : 4}
-                            <div class="relative overflow-hidden cut-sm flex items-center justify-between px-3 py-1.5 2xl:px-4 2xl:py-2.5 bg-[#0a0914] border {idx === 0 ? 'border-amber-400 bg-amber-950/20' : (idx < 3 ? 'border-cyan-400/70' : 'border-[#332e59]')}">
-                                <div class="absolute inset-y-0 left-0 pointer-events-none {idx === 0 ? 'bg-amber-400/10' : (idx < 3 ? 'bg-cyan-400/10' : 'bg-white/5')}" style="width: {fillPct}%;"></div>
+                            {@const isGold = hasAnyScore && rank === 1}
+                            {@const isTopThree = hasAnyScore && rank <= 3}
+                            <div class="relative overflow-hidden cut-sm flex items-center justify-between px-3 py-1.5 2xl:px-4 2xl:py-2.5 bg-[#0a0914] border {isGold ? 'border-amber-400 bg-amber-950/20' : (isTopThree ? 'border-cyan-400/70' : 'border-[#332e59]')}">
+                                <div class="absolute inset-y-0 left-0 pointer-events-none {isGold ? 'bg-amber-400/10' : (isTopThree ? 'bg-cyan-400/10' : 'bg-white/5')}" style="width: {fillPct}%;"></div>
                                 <div class="relative z-10 flex items-center gap-2 2xl:gap-3 min-w-0">
-                                    <span class="font-mono text-xs 2xl:text-sm font-bold w-6 {idx === 0 ? 'text-amber-300' : (idx < 3 ? 'text-cyan-300' : 'text-slate-400')}">#{idx + 1}</span>
-                                    <div class="w-6 h-6 2xl:w-8 2xl:h-8 flex-shrink-0"><PixelAvatar avatar={p.avatar} /></div>
+                                    <span class="font-mono text-xs 2xl:text-sm font-bold w-6 {isGold ? 'text-amber-300' : (isTopThree ? 'text-cyan-300' : 'text-slate-400')}">{hasAnyScore ? `#${rank}` : '—'}</span>
+                                    <div class="w-6 h-6 2xl:w-8 2xl:h-8 flex-shrink-0"><PixelAvatar avatar={p.avatar} decorative={true} /></div>
                                     <span class="font-display text-xs sm:text-sm 2xl:text-base text-white truncate">{p.name}</span>
                                 </div>
-                                <span class="relative z-10 font-mono text-xs sm:text-sm 2xl:text-base font-bold {idx === 0 ? 'text-amber-300' : (idx < 3 ? 'text-cyan-300' : 'text-slate-300')} flex-shrink-0 pl-2">
+                                <span class="relative z-10 font-mono text-xs sm:text-sm 2xl:text-base font-bold {isGold ? 'text-amber-300' : (isTopThree ? 'text-cyan-300' : 'text-slate-300')} flex-shrink-0 pl-2">
                                     {pScore}
                                 </span>
                             </div>
                         {/each}
                     </div>
                     <div class="flex flex-col gap-1.5 2xl:gap-2">
-                        {#each sortedPlayers.slice(halfIndex) as p, idx (p.id)}
-                            {@const rank = halfIndex + idx + 1}
+                        {#each sortedPlayers.slice(halfIndex) as p (p.id)}
                             {@const pScore = Math.round(animatedScores[p.id] ?? p.score ?? 0)}
+                            {@const rank = getRank(pScore)}
                             {@const fillPct = pScore > 0 ? Math.max(6, Math.round((pScore / maxPlayerScore) * 100)) : 4}
-                            <div class="relative overflow-hidden cut-sm flex items-center justify-between px-3 py-1.5 2xl:px-4 2xl:py-2.5 bg-[#0a0914] border border-[#332e59]">
-                                <div class="absolute inset-y-0 left-0 pointer-events-none bg-white/5" style="width: {fillPct}%;"></div>
+                            {@const isGold = hasAnyScore && rank === 1}
+                            {@const isTopThree = hasAnyScore && rank <= 3}
+                            <div class="relative overflow-hidden cut-sm flex items-center justify-between px-3 py-1.5 2xl:px-4 2xl:py-2.5 bg-[#0a0914] border {isGold ? 'border-amber-400 bg-amber-950/20' : (isTopThree ? 'border-cyan-400/70' : 'border-[#332e59]')}">
+                                <div class="absolute inset-y-0 left-0 pointer-events-none {isGold ? 'bg-amber-400/10' : (isTopThree ? 'bg-cyan-400/10' : 'bg-white/5')}" style="width: {fillPct}%;"></div>
                                 <div class="relative z-10 flex items-center gap-2 2xl:gap-3 min-w-0">
-                                    <span class="font-mono text-xs 2xl:text-sm font-bold w-6 text-slate-400">#{rank}</span>
-                                    <div class="w-6 h-6 2xl:w-8 2xl:h-8 flex-shrink-0"><PixelAvatar avatar={p.avatar} /></div>
+                                    <span class="font-mono text-xs 2xl:text-sm font-bold w-6 {isGold ? 'text-amber-300' : (isTopThree ? 'text-cyan-300' : 'text-slate-400')}">{hasAnyScore ? `#${rank}` : '—'}</span>
+                                    <div class="w-6 h-6 2xl:w-8 2xl:h-8 flex-shrink-0"><PixelAvatar avatar={p.avatar} decorative={true} /></div>
                                     <span class="font-display text-xs sm:text-sm 2xl:text-base text-white truncate">{p.name}</span>
                                 </div>
-                                <span class="relative z-10 font-mono text-xs sm:text-sm 2xl:text-base font-bold text-slate-300 flex-shrink-0 pl-2">
+                                <span class="relative z-10 font-mono text-xs sm:text-sm 2xl:text-base font-bold {isGold ? 'text-amber-300' : (isTopThree ? 'text-cyan-300' : 'text-slate-300')} flex-shrink-0 pl-2">
                                     {pScore}
                                 </span>
                             </div>
@@ -133,17 +144,20 @@
                 </div>
             {:else}
                 <div class="w-full flex flex-col gap-2 2xl:gap-3">
-                    {#each sortedPlayers as p, idx (p.id)}
+                    {#each sortedPlayers as p (p.id)}
                         {@const pScore = Math.round(animatedScores[p.id] ?? p.score ?? 0)}
+                        {@const rank = getRank(pScore)}
                         {@const fillPct = pScore > 0 ? Math.max(6, Math.round((pScore / maxPlayerScore) * 100)) : 4}
-                        <div class="relative overflow-hidden cut-sm flex items-center justify-between px-3.5 py-2 2xl:px-5 2xl:py-3 bg-[#0a0914] border {idx === 0 ? 'border-amber-400 bg-amber-950/20' : (idx < 3 ? 'border-cyan-400/70' : 'border-[#332e59]')}">
-                            <div class="absolute inset-y-0 left-0 pointer-events-none {idx === 0 ? 'bg-amber-400/12' : (idx < 3 ? 'bg-cyan-400/10' : 'bg-white/5')}" style="width: {fillPct}%;"></div>
+                        {@const isGold = hasAnyScore && rank === 1}
+                        {@const isTopThree = hasAnyScore && rank <= 3}
+                        <div class="relative overflow-hidden cut-sm flex items-center justify-between px-3.5 py-2 2xl:px-5 2xl:py-3 bg-[#0a0914] border {isGold ? 'border-amber-400 bg-amber-950/20' : (isTopThree ? 'border-cyan-400/70' : 'border-[#332e59]')}">
+                            <div class="absolute inset-y-0 left-0 pointer-events-none {isGold ? 'bg-amber-400/12' : (isTopThree ? 'bg-cyan-400/10' : 'bg-white/5')}" style="width: {fillPct}%;"></div>
                             <div class="relative z-10 flex items-center gap-2.5 2xl:gap-3.5 min-w-0">
-                                <span class="font-mono text-sm 2xl:text-base font-bold w-7 {idx === 0 ? 'text-amber-300' : (idx < 3 ? 'text-cyan-300' : 'text-slate-400')}">#{idx + 1}</span>
-                                <div class="w-8 h-8 2xl:w-10 2xl:h-10 flex-shrink-0"><PixelAvatar avatar={p.avatar} /></div>
+                                <span class="font-mono text-sm 2xl:text-base font-bold w-7 {isGold ? 'text-amber-300' : (isTopThree ? 'text-cyan-300' : 'text-slate-400')}">{hasAnyScore ? `#${rank}` : '—'}</span>
+                                <div class="w-8 h-8 2xl:w-10 2xl:h-10 flex-shrink-0"><PixelAvatar avatar={p.avatar} decorative={true} /></div>
                                 <span class="font-display text-sm sm:text-base 2xl:text-xl text-white truncate">{p.name}</span>
                             </div>
-                            <span class="relative z-10 font-mono text-sm sm:text-base 2xl:text-xl font-bold {idx === 0 ? 'text-amber-300' : (idx < 3 ? 'text-cyan-300' : 'text-slate-300')} flex-shrink-0 pl-2">
+                            <span class="relative z-10 font-mono text-sm sm:text-base 2xl:text-xl font-bold {isGold ? 'text-amber-300' : (isTopThree ? 'text-cyan-300' : 'text-slate-300')} flex-shrink-0 pl-2">
                                 {pScore}
                             </span>
                         </div>

@@ -1,5 +1,8 @@
 import { defineConfig, devices } from '@playwright/test';
 
+const PORT = process.env.PLAYWRIGHT_PORT || '3001';
+const BASE_URL = `http://127.0.0.1:${PORT}`;
+
 export default defineConfig({
     testDir: './e2e',
     timeout: 90000,
@@ -12,7 +15,7 @@ export default defineConfig({
     workers: 2,
     reporter: [['list'], ['html', { open: 'never' }]],
     use: {
-        baseURL: 'http://localhost:3000',
+        baseURL: BASE_URL,
         trace: 'retain-on-failure',
         video: 'retain-on-failure',
     },
@@ -24,9 +27,10 @@ export default defineConfig({
     ],
     webServer: {
         command: 'node server.js',
-        url: 'http://localhost:3000',
+        url: BASE_URL,
         reuseExistingServer: !process.env.CI && process.env.PW_REUSE_SERVER === '1',
         env: {
+            PORT,
             DISABLE_GEMINI_AI: '1',
         },
         stdout: 'pipe',

@@ -244,4 +244,34 @@ describe('Gemini Service Runtime Pipeline (Mocked SDK)', () => {
         await geminiService.generateThemes(false, false, [], 'en');
         expect(mockGenerateContent.mock.calls[0][0].config.thinkingConfig).toEqual({ thinkingBudget: 0 });
     });
+
+    it('preserves literal $ sequences in getPrompt, trims trailing JSON chatter, retries fetch failed network errors, and pads <3 themes', async () => {
+        const rendered = await geminiService.getPrompt('roundData', {
+            numPlayers: 3,
+            theme: 'Money $$ & $& Magic',
+            is18PlusMode: 'OFF',
+            sillyMode: 'OFF',
+            numQuestionSetsToGenerate: 5,
+            numQuestionsPerPlayer: 4,
+            playerQuestionToneInstruction: 'Standard',
+            battlePromptToneInstruction: 'Standard',
+            numBattlePrompts: 3,
+            minFallbackPhrases: 16,
+            maxFallbackPhrases: 22
+        }, 'en');
+        expect(rendered).toContain('Money $$ & $& Magic');
+
+        // Retries transient network fetch error and parses JSON with trailing conversational prose
+        mockGenerateContent
+            .mockRejectedValueOnce(new TypeError('fetch failed sending request'))
+            .mockResolvedValueOnce({
+                text: 'Here you go!\n{"themes": ["Unique AI Theme One"]} Hope you enjoy!'
+            });
+
+        const themesResult = await geminiService.generateThemes(false, false, [], 'en');
+        expect(mockGenerateContent).toHaveBeenCalledTimes(2);
+        expect(themesResult.en).toHaveLength(3);
+        expect(themesResult.en[0]).toBe('Unique AI Theme One');
+        expect(new Set(themesResult.en.map(t => t.toLowerCase())).size).toBe(3);
+    });
 });

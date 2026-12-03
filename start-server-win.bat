@@ -9,20 +9,24 @@ ECHO  Word Scramble Party Game Server
 ECHO ===============================================
 ECHO.
 
-REM Step 1: Always run npm install to ensure all dependencies are up to date.
-ECHO [STEP 1] Installing/Verifying required packages...
-call npm install
-IF %ERRORLEVEL% NEQ 0 (
-    ECHO.
-    ECHO ****************************************************
-    ECHO * ERROR: npm install failed.                       *
-    ECHO * Please make sure Node.js is installed correctly. *
-    ECHO ****************************************************
-    ECHO.
-    PAUSE
-    EXIT /B 1
+REM Step 1: Install dependencies only when node_modules is missing.
+IF NOT EXIST node_modules (
+    ECHO [STEP 1] Installing required packages...
+    call npm install
+    IF %ERRORLEVEL% NEQ 0 (
+        ECHO.
+        ECHO ****************************************************
+        ECHO * ERROR: npm install failed.                       *
+        ECHO * Please make sure Node.js is installed correctly. *
+        ECHO ****************************************************
+        ECHO.
+        PAUSE
+        EXIT /B 1
+    )
+    ECHO Packages are ready.
+) ELSE (
+    ECHO [STEP 1] Dependencies already installed.
 )
-ECHO Packages are ready.
 ECHO.
 
 REM Step 2: Start the Node.js server.

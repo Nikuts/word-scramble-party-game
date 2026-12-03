@@ -160,7 +160,7 @@
                                 <div class="flex items-center gap-2 min-w-0">
                                     <span class="font-mono text-xs font-extrabold {rankNum === 1 ? 'text-amber-300' : (rankNum === 2 ? 'text-slate-200' : 'text-amber-500')} flex-shrink-0">#{rankNum}</span>
                                     <div class="w-5 h-5 flex-shrink-0">
-                                        <PixelAvatar avatar={p.avatar || '❓'} className="w-full h-full" />
+                                        <PixelAvatar avatar={p.avatar || '❓'} className="w-full h-full" decorative={true} />
                                     </div>
                                     <span class="font-display text-xs text-white truncate">{p.name}</span>
                                 </div>
@@ -215,10 +215,25 @@
                 </button>
             </div>
         {:else}
-            <div class="p-2 cut-sm bg-[#0a0914] border border-[#332e59] text-center flex items-center justify-center gap-2">
-                <span class="text-xs font-sans text-slate-300 font-medium">
-                    {$t.waitingForHostToRestart || 'Waiting for host to start a new game...'}
-                </span>
+            <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                <div class="flex-1 p-2.5 cut-sm bg-[#0a0914] border border-[#332e59] text-center flex items-center justify-center">
+                    <span class="text-xs font-sans text-slate-300 font-medium">
+                        {$t.waitingForHostToRestart || 'Waiting for host to start a new game...'}
+                    </span>
+                </div>
+                <button
+                    type="button"
+                    on:click={() => {
+                        if (game?.id && player?.id) {
+                            sendMessage('leave-game', { gameId: game.id, playerId: player.id });
+                        }
+                        resetToMenu();
+                    }}
+                    class="btn-arcade btn-neutral px-4 py-2.5 text-xs sm:text-sm"
+                >
+                    <ArcadeIcon name="home" className="w-4 h-4" />
+                    <span>{$t.mainMenu || 'MENU'}</span>
+                </button>
             </div>
         {/if}
     </div>

@@ -134,9 +134,9 @@
     >
         <div class="flex items-start gap-2.5 mb-2.5">
             <ArcadeIcon name={iconName} className="w-5 h-5 mt-0.5 {titleColorClass}" />
-            <h1 id={titleId} class="font-display text-base sm:text-xl tracking-wide uppercase m-0 leading-snug {titleColorClass}">
+            <div id={titleId} role="heading" aria-level="2" class="font-display text-base sm:text-xl tracking-wide uppercase m-0 leading-snug {titleColorClass}">
                 {title}
-            </h1>
+            </div>
         </div>
 
         {#if message}

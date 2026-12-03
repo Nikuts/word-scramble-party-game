@@ -2,7 +2,7 @@
 import os from 'os';
 import v8 from 'v8';
 import { monitorEventLoopDelay } from 'perf_hooks';
-import { MAX_CONCURRENT_GAMES, MAX_MEMORY_THRESHOLD_MB } from '../src/lib/config.js';
+import { MAX_CONCURRENT_GAMES, MAX_MEMORY_THRESHOLD_MB } from '../shared/config.js';
 
 let games = {}; // Stores all active games { gameId: gameData }
 let gcInterval = null;
@@ -167,21 +167,29 @@ export const getGameFromSocket = (socket) => {
 };
 
 /**
- * Sweeps and cleans up abandoned games older than maxAgeMs with no active connections.
- * @param {number} maxAgeMs Maximum inactivity period (default 2 hours).
+ * Sweeps and cleans up abandoned games older than maxAgeMs with no active connections,
+ * as well as rooms left idling in 'lobby' or 'results' beyond maxIdleLobbyOrResultsAgeMs.
+ * @param {number} maxAgeMs Maximum inactivity period for disconnected rooms (default 2 hours).
+ * @param {number} maxIdleLobbyOrResultsAgeMs Hard ceiling for idle lobby/results rooms (default 4 hours).
  * @returns {number} The number of games cleaned up.
  */
-export const cleanupStaleGames = (maxAgeMs = 2 * 60 * 60 * 1000) => {
+export const cleanupStaleGames = (
+    maxAgeMs = 2 * 60 * 60 * 1000,
+    maxIdleLobbyOrResultsAgeMs = 4 * 60 * 60 * 1000
+) => {
     const now = Date.now();
     let cleanedCount = 0;
 
     Object.entries(games).forEach(([gameId, game]) => {
         const lastActive = game.lastActivityAt || game.createdAt || now;
-        const isInactive = (now - lastActive) > maxAgeMs;
+        const elapsedMs = now - lastActive;
+        const isInactive = elapsedMs > maxAgeMs;
         const hasNoConnections = !game.hostDisplaySocketId && (game.players || []).every(p => !p.socketId);
+        const isForgottenIdlePhase = (game.phase === 'lobby' || game.phase === 'results')
+            && elapsedMs > maxIdleLobbyOrResultsAgeMs;
 
-        if (isInactive && hasNoConnections) {
-            console.log(`[GC] Cleaning up stale inactive game ${gameId} (Inactive for ${Math.round((now - lastActive) / 60000)}m)`);
+        if ((isInactive && hasNoConnections) || isForgottenIdlePhase) {
+            console.log(`[GC] Cleaning up stale inactive game ${gameId} (Inactive for ${Math.round(elapsedMs / 60000)}m)`);
             deleteGame(gameId);
             cleanedCount++;
         }

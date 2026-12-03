@@ -1,7 +1,7 @@
 <!-- src/lib/views/PlayerLobby.svelte -->
 <script>
     import { createEventDispatcher, onDestroy } from 'svelte';
-    import { t, language, sendMessage, gameState, error, currentPlayerDetails, tvMode, toggleTvMode, musicMuted, toggleMusicMuted, sendReaction } from '../../stores.js';
+    import { t, language, sendMessage, gameState, error, currentPlayerDetails, tvMode, toggleTvMode, musicMuted, toggleMusicMuted, sendReaction, resetToMenu } from '../../stores.js';
     import { MIN_PLAYERS, MAX_PLAYERS } from '../config.js';
     import PixelAvatar from '../shared/PixelAvatar.svelte';
     import ArcadeIcon from '../shared/ArcadeIcon.svelte';
@@ -135,6 +135,13 @@
             sendMessage('start-game', { gameId: game.id, loading: true });
         }
     }
+
+    function handleLeaveLobby() {
+        if (game?.id && player?.id) {
+            sendMessage('leave-game', { gameId: game.id, playerId: player.id });
+        }
+        resetToMenu();
+    }
 </script>
 
 <div class="w-full h-screen-safe max-h-screen-safe min-h-0 flex flex-col justify-between p-3 sm:p-4 max-w-md md:max-w-4xl mx-auto safe-top safe-bottom select-none font-sans overflow-hidden box-border">
@@ -144,7 +151,7 @@
         <div class="flex items-center gap-3 min-w-0">
             <div class="w-11 h-11 sm:w-12 sm:h-12 cut-sm bg-[#0a0914] border-2 border-cyan-400 p-1 flex items-center justify-center flex-shrink-0">
                 {#if player?.avatar}
-                    <PixelAvatar avatar={player.avatar} className="w-full h-full" />
+                    <PixelAvatar avatar={player.avatar} className="w-full h-full" decorative={true} />
                 {/if}
             </div>
 
@@ -152,15 +159,15 @@
                 <div class="flex items-center gap-1.5">
                     <span class="font-display text-sm sm:text-base text-white truncate">{player?.name || ($t.player || 'Player')}</span>
                     {#if isHost}
-                        <span class="cut-sm px-1.5 py-0.5 bg-amber-400 text-black text-[9px] font-display flex-shrink-0">{$t.host || 'HOST'}</span>
+                        <span class="cut-sm px-1.5 py-0.5 bg-amber-400 text-black text-[9px] font-display uppercase flex-shrink-0">{$t.host || 'HOST'}</span>
                     {/if}
                 </div>
                 <button
                     type="button"
                     on:click={() => dispatch('reselectAvatar')}
-                    class="text-[11px] font-display text-cyan-400 hover:text-cyan-300 inline-flex items-center gap-1 cursor-pointer mt-0.5"
+                    class="min-h-[38px] px-2 -ml-2 text-xs font-display text-cyan-400 hover:text-cyan-300 inline-flex items-center gap-1.5 cursor-pointer"
                 >
-                    <ArcadeIcon name="edit" className="w-3 h-3" />
+                    <ArcadeIcon name="edit" className="w-3.5 h-3.5" />
                     <span>{$t.editProfile || 'Edit Profile'}</span>
                 </button>
             </div>
@@ -226,9 +233,9 @@
                                     type="button"
                                     on:click={handleReloadThemes}
                                     disabled={isApiDisabled || game?.isGeneratingThemes}
-                                    class="cut-sm border border-amber-400/70 hover:bg-amber-400 hover:text-black text-amber-300 px-2.5 py-0.5 text-[10px] font-display uppercase tracking-wider transition-colors whitespace-nowrap flex-shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-1"
+                                    class="cut-sm min-h-[38px] px-3 py-1.5 border border-amber-400/70 hover:bg-amber-400 hover:text-black text-amber-300 text-xs font-display uppercase tracking-wider transition-colors whitespace-nowrap flex-shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-1.5"
                                 >
-                                    <ArcadeIcon name="refresh" className="w-3 h-3" />
+                                    <ArcadeIcon name="refresh" className="w-3.5 h-3.5" />
                                     <span>{$t.reloadThemes || 'Reload Themes'}</span>
                                 </button>
                             </div>
@@ -454,7 +461,7 @@
                         <div class="cut-sm flex items-center justify-between bg-[#0a0914] border {isCurrent ? 'border-cyan-400' : 'border-[#332e59]'} {(game?.players?.length || 0) > 6 ? 'px-2 py-1 text-[11px]' : 'px-2.5 py-1.5 text-xs'} {!p.socketId && !isAway ? 'opacity-55' : 'opacity-100'}">
                             <div class="flex items-center gap-2 min-w-0">
                                 <div class="w-6 h-6 sm:w-7 sm:h-7 flex-shrink-0">
-                                    <PixelAvatar avatar={p.avatar} className="w-full h-full" />
+                                    <PixelAvatar avatar={p.avatar} className="w-full h-full" decorative={true} />
                                 </div>
                                 <span class="font-display text-slate-200 truncate {isCurrent ? 'text-cyan-300' : ''}">
                                     {p.name}
@@ -483,6 +490,18 @@
                 </div>
             </div>
         </div>
+
+        <div class="mt-3 flex justify-center">
+            <button
+                type="button"
+                data-testid="leave-lobby-btn"
+                on:click={handleLeaveLobby}
+                class="cut-sm min-h-[40px] w-full sm:w-auto px-5 py-2 bg-[#0a0914] border border-[#332e59] hover:border-rose-400 text-slate-300 hover:text-rose-200 font-display text-xs uppercase tracking-wider transition-colors cursor-pointer inline-flex items-center justify-center gap-2"
+            >
+                <ArcadeIcon name="close" className="w-3.5 h-3.5" />
+                <span>{$t.leaveLobby || 'Leave Lobby'}</span>
+            </button>
+        </div>
     </main>
 
     <!-- Docked Bottom Bar: Prominent Avatar Reaction Button (+ Guest Status Note) -->
@@ -503,7 +522,7 @@
         >
             {#if player?.avatar}
                 <div class="w-7 h-7 flex-shrink-0">
-                    <PixelAvatar avatar={player.avatar} className="w-full h-full" />
+                    <PixelAvatar avatar={player.avatar} className="w-full h-full" decorative={true} />
                 </div>
             {/if}
             <span class="font-display text-xs sm:text-sm uppercase tracking-wider">

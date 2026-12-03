@@ -1,13 +1,14 @@
 <!-- src/lib/views/HostGameView.svelte -->
 <script>
     import { onDestroy } from 'svelte';
-    import { t, gameState, gamePhase, gamePlayers, phaseTimer, tvMode, toggleTvMode, musicMuted, toggleMusicMuted, activeTimeBoostNotice, activeAllVotesInNotice, currentRound } from '../../stores.js';
+    import { t, gameState, gamePhase, gamePlayers, phaseTimer, activeTimeBoostNotice, activeAllVotesInNotice, currentRound } from '../../stores.js';
     import { tweened } from 'svelte/motion';
     import { cubicOut } from 'svelte/easing';
     import LoadingSpinner from '../shared/LoadingSpinner.svelte';
     import ArcadeIcon from '../shared/ArcadeIcon.svelte';
     import HexBadge from '../shared/HexBadge.svelte';
     import SevenSegmentDisplay from '../shared/SevenSegmentDisplay.svelte';
+    import HostTopHud from './host_game/HostTopHud.svelte';
     import FlyingReactionsOverlay from '../shared/FlyingReactionsOverlay.svelte';
     import ArcadeConfirmModal from '../shared/ArcadeConfirmModal.svelte';
     import { sendMessage } from '../../stores.js';
@@ -20,8 +21,16 @@
 
     let loadingMessage = '';
     let lastRevealedBattleId = null;
-    let showOrientationHint = true;
     let showEndGameModal = false;
+    let confettiTimeoutIds = [];
+
+    function scheduleConfetti(options, delayMs) {
+        const tid = setTimeout(() => {
+            confettiTimeoutIds = confettiTimeoutIds.filter(id => id !== tid);
+            triggerConfetti({ zIndex: 5, ...options });
+        }, delayMs);
+        confettiTimeoutIds.push(tid);
+    }
 
     const animatedScores = tweened({}, {
         duration: 500,
@@ -57,7 +66,7 @@
         const currentBattle = $gameState.battleSchedule?.[$gameState.currentVotingBattleIndex];
         if (currentBattle && currentBattle.id !== lastRevealedBattleId && currentBattle.winnerId) {
             lastRevealedBattleId = currentBattle.id;
-            setTimeout(() => triggerConfetti({ particleCount: 150, spread: 90, origin: { y: 0.6 } }), 1000);
+            scheduleConfetti({ particleCount: 75, spread: 80, ticks: 120, origin: { y: 0.72 } }, 1000);
         }
     } else {
         lastRevealedBattleId = null;
@@ -69,6 +78,8 @@
 
     onDestroy(() => {
         if (scoreAnimationId) cancelAnimationFrame(scoreAnimationId);
+        confettiTimeoutIds.forEach(id => clearTimeout(id));
+        confettiTimeoutIds = [];
     });
 
     $: {
@@ -81,7 +92,7 @@
 
         if ($gamePhase === 'results' && !finalResultsShown) {
             finalResultsShown = true;
-            setTimeout(() => triggerConfetti({ particleCount: 250, spread: 120, origin: { y: 0.4 } }), 500);
+            scheduleConfetti({ particleCount: 180, spread: 115, ticks: 160, origin: { y: 0.4 } }, 500);
 
             const players = $gamePlayers;
             players.forEach(p => displayedScores[p.id] = 0);
@@ -134,23 +145,6 @@
 
 <div class="h-full max-h-full lg:h-screen-safe lg:max-h-screen-safe w-full flex flex-col justify-start lg:justify-between p-2 sm:p-3 2xl:p-5 max-w-[min(98vw,210vh)] mx-auto safe-top safe-bottom relative select-none font-sans host-game-container overflow-y-auto lg:overflow-hidden box-border gap-2 2xl:gap-3.5">
 
-    {#if showOrientationHint}
-        <div class="lg:hidden w-full cut-sm bg-cyan-950/90 border border-cyan-400 text-cyan-200 px-3 py-1.5 flex items-center justify-between text-xs font-display flex-shrink-0">
-            <div class="flex items-center gap-2">
-                <ArcadeIcon name="rotate" className="w-3.5 h-3.5" />
-                <span>{$t.rotateDeviceHint || 'Tip: Rotate device to landscape for full display view'}</span>
-            </div>
-            <button
-                type="button"
-                class="text-cyan-300 hover:text-white px-1.5 py-0.5 text-xs font-bold cursor-pointer"
-                on:click={() => showOrientationHint = false}
-                aria-label="Dismiss orientation hint"
-            >
-                <ArcadeIcon name="close" className="w-3.5 h-3.5" />
-            </button>
-        </div>
-    {/if}
-
     {#if $activeTimeBoostNotice}
         <div class="fixed top-16 inset-x-0 flex justify-center z-50 pointer-events-none px-4">
             <div class="cut-sm animate-bounce bg-amber-400 text-black px-4 py-1.5 font-display border-2 border-white flex items-center gap-2 text-sm sm:text-base shadow-lg">
@@ -170,26 +164,29 @@
     {/if}
 
     <!-- Prototype v5 Unified Top HUD Bar -->
-    <header class="relative z-20 flex-shrink-0 w-full flex items-center justify-between gap-2">
-        <!-- Left Wing: Dedicated Full-Width Topic / Theme -->
-        <div class="flex-1 min-w-0 min-h-[38px] sm:min-h-[42px] 2xl:min-h-[48px] cut-sm host-hud-surface border border-[color:rgba(var(--color-primary-rgb),0.65)] px-3 sm:px-4 2xl:px-5 py-1.5 sm:py-2 2xl:py-2.5 flex items-center">
+    <HostTopHud
+        actionLabel={$t.endTag || 'END'}
+        actionTitle={$t.endGame}
+        actionAriaLabel={$t.endGame || 'End Game'}
+        onAction={handleForceEndGame}
+    >
+        <svelte:fragment slot="left">
             <span
                 class="font-display text-xs sm:text-base lg:text-lg 2xl:text-xl text-slate-100 tracking-wide truncate block w-full"
                 title={$gameState.theme || ''}
             >
                 {$gameState.theme || '...'}
             </span>
-        </div>
+        </svelte:fragment>
 
-        <!-- Center Hex Crest: Timer, AI Loading, or FINAL -->
-        <div class="flex-shrink-0">
+        <svelte:fragment slot="center">
             {#if isResultsPhase}
-                <HexBadge borderClass="text-amber-400/90" className="px-5 sm:px-7 2xl:px-8 py-1.5 sm:py-2 text-amber-300 font-display text-base sm:text-xl 2xl:text-2xl leading-none" contentClass="flex items-center gap-1.5">
+                <HexBadge borderClass="text-amber-400/90" className="px-5 sm:px-7 2xl:px-8 py-1.5 sm:py-2 text-amber-300 font-display text-base sm:text-xl 2xl:text-2xl leading-none">
                     <ArcadeIcon name="trophy" className="w-4 h-4 sm:w-5 sm:h-5 2xl:w-6 2xl:h-6" />
                     <span>{$t.finalTag || 'FINAL'}</span>
                 </HexBadge>
             {:else if isLoadingPhase}
-                <HexBadge borderClass="text-cyan-400/90" className="px-5 sm:px-7 2xl:px-8 py-1.5 sm:py-2 text-cyan-300 font-display text-base sm:text-xl 2xl:text-2xl leading-none" contentClass="flex items-center gap-1.5">
+                <HexBadge borderClass="text-cyan-400/90" className="px-5 sm:px-7 2xl:px-8 py-1.5 sm:py-2 text-cyan-300 font-display text-base sm:text-xl 2xl:text-2xl leading-none">
                     <ArcadeIcon name="sparkles" className="w-4 h-4 sm:w-5 sm:h-5 2xl:w-6 2xl:h-6" />
                     <span>{$t.aiLabel || 'AI'}</span>
                 </HexBadge>
@@ -202,10 +199,9 @@
                     disableLowWarning={isRevealPhase}
                 />
             {/if}
-        </div>
+        </svelte:fragment>
 
-        <!-- Right Wing: Round Status + Unified Host Utility Cluster (TV Mode, Music, End) -->
-        <div class="flex-1 min-w-0 min-h-[38px] sm:min-h-[42px] 2xl:min-h-[48px] cut-sm host-hud-surface border border-[color:rgba(var(--color-secondary-rgb),0.65)] px-1.5 sm:px-3 lg:px-4 2xl:px-5 py-1.5 sm:py-2 2xl:py-2.5 flex items-center justify-between gap-1 sm:gap-2">
+        <svelte:fragment slot="right-status">
             {#if isResultsPhase}
                 <span class="hidden sm:inline font-display text-xs sm:text-sm lg:text-base 2xl:text-lg text-secondary tracking-widest uppercase truncate">
                     {$t.matchComplete || 'MATCH COMPLETE'}
@@ -215,41 +211,15 @@
                     {$t.round ? `${$t.round} ${$currentRound || 1} / 3` : `ROUND ${$currentRound || 1} / 3`}
                 </span>
             {/if}
-            <div class="flex items-center gap-1 sm:gap-1.5 flex-shrink-0 ml-auto">
-                <button
-                    type="button"
-                    on:click={toggleTvMode}
-                    class="cut-sm p-1.5 sm:px-2.5 sm:py-1 lg:px-3 2xl:px-3.5 2xl:py-1.5 host-card-surface border text-xs sm:text-sm 2xl:text-base font-display transition-colors flex items-center justify-center gap-1.5 cursor-pointer flex-shrink-0 {$tvMode ? 'border-primary text-primary' : 'border-[color:var(--color-surface-border)] text-slate-300 hover:text-white'}"
-                    title={$t.tvModeDesc}
-                    aria-label={$t.tvLowPowerMode || 'Toggle TV Mode'}
-                >
-                    <ArcadeIcon name="tv" className="w-3.5 h-3.5 2xl:w-4 2xl:h-4" />
-                    <span class="hidden sm:inline">{$tvMode ? ($t.tvOn || 'TV ON') : ($t.tvOff || 'TV OFF')}</span>
-                </button>
-                <button
-                    type="button"
-                    on:click={toggleMusicMuted}
-                    class="cut-sm p-1.5 sm:px-2.5 sm:py-1.5 2xl:px-3 2xl:py-1.5 host-card-surface border transition-colors flex items-center justify-center cursor-pointer flex-shrink-0 {$musicMuted ? 'border-[color:var(--color-surface-border)] text-slate-400 hover:text-white' : 'border-emerald-400/70 text-emerald-300 hover:text-emerald-200'}"
-                    title={$musicMuted ? ($t.musicOff || 'Music Off') : ($t.musicOn || 'Music On')}
-                    aria-label={$t.toggleMusic || 'Toggle music'}
-                    aria-pressed={!$musicMuted}
-                    data-testid="music-toggle-btn"
-                >
-                    <ArcadeIcon name={$musicMuted ? 'music-off' : 'music'} className="w-3.5 h-3.5 2xl:w-4 2xl:h-4" />
-                </button>
-                <button
-                    type="button"
-                    on:click={handleForceEndGame}
-                    class="cut-sm p-1.5 lg:px-3 lg:py-1 2xl:px-3.5 2xl:py-1.5 host-card-surface border border-[color:var(--color-surface-border)] hover:border-danger hover:bg-rose-950/70 text-slate-300 hover:text-rose-200 text-xs sm:text-sm 2xl:text-base font-display transition-colors cursor-pointer flex items-center justify-center gap-1.5 flex-shrink-0"
-                    title={$t.endGame}
-                    aria-label={$t.endGame || 'End Game'}
-                >
-                    <ArcadeIcon name="close" className="w-3.5 h-3.5 2xl:w-4 2xl:h-4" />
-                    <span class="hidden lg:inline">{$t.endTag || 'END'}</span>
-                </button>
-            </div>
+        </svelte:fragment>
+    </HostTopHud>
+
+    {#if $gameState?.isPaused}
+        <div role="status" aria-live="polite" class="relative z-20 flex-shrink-0 w-full cut-sm bg-amber-950/90 border-2 border-amber-400 text-amber-200 px-4 py-1.5 font-display text-xs sm:text-sm uppercase tracking-wider flex items-center justify-center gap-2">
+            <ArcadeIcon name="clock" className="w-4 h-4 flex-shrink-0" />
+            <span>{$t.gamePaused || 'PAUSED · WAITING FOR PLAYERS TO RECONNECT'}</span>
         </div>
-    </header>
+    {/if}
 
     {#if isLoadingPhase}
         <main class="flex-1 flex flex-col items-center justify-center my-auto min-h-0 w-full">

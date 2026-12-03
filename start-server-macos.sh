@@ -75,7 +75,7 @@ fi
 
 # 4. Run the development server
 print_info "Launching the game server and frontend..."
-print_info "Your browser should open automatically."
+print_info "Open http://localhost:3000 in your browser once ready."
 print_info "To stop the server, press Ctrl+C in this terminal window."
 
 npm run dev

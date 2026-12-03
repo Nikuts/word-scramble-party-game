@@ -4,12 +4,25 @@ import * as gameService from '../services/gameService.js';
 import * as timerService from '../services/timerService.js';
 import * as battleService from '../services/battleService.js';
 import * as helpers from '../helpers.js';
-import { generateInitialThemes } from './lobbyHandlers.js';
+import { generateInitialThemes, armLobbyInactivityTimeout } from './lobbyHandlers.js';
 import {
     PLAYER_RECONNECTION_TIMEOUT,
     HOST_REASSIGNMENT_TIMEOUT_SECONDS,
     PLAYER_AWAY_GRACE_MS
-} from '../../src/lib/config.js';
+} from '../../shared/config.js';
+
+function evictStaleSocket(io, socketId, gameId) {
+    if (!socketId || !io?.sockets?.sockets?.get) return;
+    const oldSocket = io.sockets.sockets.get(socketId);
+    if (!oldSocket) return;
+    oldSocket.leave?.(gameId);
+    if (oldSocket.data) {
+        oldSocket.data.gameId = null;
+        oldSocket.data.playerId = null;
+        oldSocket.data.isHostDisplay = false;
+    }
+    oldSocket.emit?.('session-replaced', { gameId });
+}
 
 function cleanupRemovedPlayerStateAndAdvance(io, game, removedPlayer) {
     if (!game || !removedPlayer) return false;
@@ -204,6 +217,9 @@ export function handleReconnectPlayer(io, socket, { gameId, playerId, playerToke
             delete game.playerAwayTimers[playerId];
         }
 
+        if (player.socketId && player.socketId !== socket.id) {
+            evictStaleSocket(io, player.socketId, gameId);
+        }
         player.socketId = socket.id;
         player.isAway = false;
         socket.join(gameId);
@@ -243,6 +259,9 @@ export function handleReconnectPlayer(io, socket, { gameId, playerId, playerToke
 export function handleJoinAsHostDisplay(io, socket, { gameId, hostToken }) {
     const game = manager.getGame(gameId);
     if (game && (!game.hostToken || hostToken === game.hostToken)) {
+        if (game.hostDisplaySocketId && game.hostDisplaySocketId !== socket.id) {
+            evictStaleSocket(io, game.hostDisplaySocketId, gameId);
+        }
         socket.join(gameId);
         helpers.bindSocketToGame(socket, gameId, { isHostDisplay: true });
         game.hostDisplaySocketId = socket.id;
@@ -315,6 +334,7 @@ export function handlePlayAgain(io, socket, { gameId }) {
     const game = manager.getGame(gameId);
     if (game && helpers.isHostOrHostDisplay(game, socket)) {
         gameService.resetGameForRestart(game);
+        armLobbyInactivityTimeout(io, game);
         helpers.broadcastGameState(io, gameId);
         generateInitialThemes(io, game);
     }
@@ -329,8 +349,8 @@ export function handleForceEndGame(io, socket, { gameId }) {
         io.to(gameId).emit('game-force-ended');
         
         setTimeout(() => {
-            io.in(gameId).disconnectSockets(true);
             manager.deleteGame(gameId);
+            io.in(gameId).disconnectSockets(true);
             console.log(`[Game ${gameId}] Game forcefully ended and deleted.`);
         }, 500);
     }

@@ -9,7 +9,7 @@ import {
     MAX_PLAYERS,
     SOUNDS_ON_HOST_ONLY,
     AVATARS
-} from '../../src/lib/config.js';
+} from '../../shared/config.js';
 
 function normalizePlayerName(name) {
     return String(name || '').normalize('NFC').replace(/\s+/g, ' ').trim();
@@ -76,6 +76,29 @@ export async function generateInitialThemes(io, game) {
     }
 }
 
+const LOBBY_INACTIVITY_TIMEOUT_MS = 1 * 60 * 60 * 1000; // 1 hour
+
+export function armLobbyInactivityTimeout(io, game) {
+    if (!game) return;
+    if (game.inactivityTimeoutId) {
+        clearTimeout(game.inactivityTimeoutId);
+        game.inactivityTimeoutId = null;
+    }
+    const gameId = game.id;
+    game.inactivityTimeoutId = setTimeout(() => {
+        const gameToCheck = manager.getGame(gameId);
+        if (gameToCheck === game && gameToCheck.phase === 'lobby') {
+            io?.to?.(gameId)?.emit?.('error-message', {
+                key: 'gameClosedInactivity',
+                defaultText: 'Game was closed due to inactivity.',
+                fatal: true
+            });
+            manager.deleteGame(gameId);
+            io?.in?.(gameId)?.disconnectSockets?.(true);
+        }
+    }, LOBBY_INACTIVITY_TIMEOUT_MS);
+}
+
 export async function handleCreateGame(io, socket, { language, tvMode = false, musicMuted = false }) {
     const capacity = manager.checkServerCapacity();
     if (!capacity.allowed) {
@@ -91,6 +114,13 @@ export async function handleCreateGame(io, socket, { language, tvMode = false, m
     while (manager.getGame(gameId) && attempts < 50) {
         gameId = helpers.generateGameId();
         attempts++;
+    }
+    if (manager.getGame(gameId)) {
+        return socket.emit('error-message', {
+            key: 'serverBusy',
+            defaultText: "Unable to allocate a room code. Please try again in a moment.",
+            fatal: false
+        });
     }
 
     const serverIP = helpers.getLocalIpAddress();
@@ -141,23 +171,36 @@ export async function handleCreateGame(io, socket, { language, tvMode = false, m
     helpers.bindSocketToGame(socket, gameId, { isHostDisplay: true });
     socket.emit('game-created', { gameId, hostToken: game.hostToken });
     
-    const INACTIVITY_TIMEOUT = 1 * 60 * 60 * 1000; // 1 hour
-    game.inactivityTimeoutId = setTimeout(() => {
-        const gameToCheck = manager.getGame(gameId);
-        if (gameToCheck === game && gameToCheck.phase === 'lobby') {
-            io.to(gameId).emit('error-message', { key: 'gameClosedInactivity', defaultText: 'Game was closed due to inactivity.', fatal: true });
-            io.in(gameId).disconnectSockets(true);
-            manager.deleteGame(gameId);
-        }
-    }, INACTIVITY_TIMEOUT);
+    armLobbyInactivityTimeout(io, game);
 
     await generateInitialThemes(io, game);
 }
 
 export function handleJoinGame(io, socket, { gameId, playerName, language, avatar }) {
+    if (socket.data?.playerId && socket.data?.gameId) {
+        const existingGame = manager.getGame(socket.data.gameId);
+        const existingPlayer = existingGame?.players?.find(
+            p => p.id === socket.data.playerId && (!socket.id || p.socketId === socket.id)
+        );
+        if (existingPlayer) {
+            return socket.emit('error-message', {
+                key: 'alreadyInGame',
+                defaultText: "You have already joined a game.",
+                fatal: false
+            });
+        }
+    }
+
     const game = manager.getGame(gameId);
     if (!game) return socket.emit('error-message', { key: 'gameNotFound', defaultText: "Game not found.", fatal: false });
     if (game.phase !== 'lobby') return socket.emit('error-message', { key: 'gameAlreadyStarted', defaultText: "Game has already started.", fatal: false });
+    if (socket.id && game.players.some(p => p.socketId === socket.id)) {
+        return socket.emit('error-message', {
+            key: 'alreadyInGame',
+            defaultText: "You have already joined this game.",
+            fatal: false
+        });
+    }
     if (game.players.length >= MAX_PLAYERS) return socket.emit('error-message', { key: 'lobbyFull', defaultText: "Lobby is full.", fatal: false });
 
     const normalizedPlayerName = normalizePlayerName(playerName);
@@ -323,19 +366,18 @@ export async function handleSet18PlusMode(io, socket, { gameId, is18PlusMode }) 
 
 export function handleStartGame(io, socket, { gameId }) {
     const game = manager.getGame(gameId);
-    if (!game || !helpers.isHostOrHostDisplay(game, socket)) return;
-    
+    if (!game || game.phase !== 'lobby' || !helpers.isHostOrHostDisplay(game, socket)) return;
+
+    const connectedPlayers = game.players.filter(p => p.socketId).length;
+    const canStart = connectedPlayers >= MIN_PLAYERS && connectedPlayers <= MAX_PLAYERS && (game.theme || game.geminiApiErrorCount >= 3);
+    if (!canStart) return;
+
     if (game.inactivityTimeoutId) {
         clearTimeout(game.inactivityTimeoutId);
         game.inactivityTimeoutId = null;
     }
 
-    const connectedPlayers = game.players.filter(p => p.socketId).length;
-    const canStart = connectedPlayers >= MIN_PLAYERS && connectedPlayers <= MAX_PLAYERS && (game.theme || game.geminiApiErrorCount >= 3);
-    
-    if (game.phase === 'lobby' && canStart) {
-        roundService.startNextRound(io, game);
-    }
+    roundService.startNextRound(io, game);
 }
 
 export function handleSendLobbyEmoji(io, socket, { gameId, emoji, reaction }) {

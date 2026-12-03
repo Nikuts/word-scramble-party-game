@@ -4,6 +4,7 @@
     import { t, language, sendMessage, sendReaction, getPartialAnswers, clearConsumedPartialAnswers, gameState, currentPlayer } from '../../../stores.js';
     import { formatWordsNeededLabel } from '../../../ui_text.js';
     import { MIN_ANSWER_WORDS } from '../../config.js';
+    import { extractCleanWords } from '../../../../shared/textUtils.js';
     import SevenSegmentDisplay from '../../shared/SevenSegmentDisplay.svelte';
     import PixelAvatar from '../../shared/PixelAvatar.svelte';
     import ArcadeIcon from '../../shared/ArcadeIcon.svelte';
@@ -44,7 +45,7 @@
     $: currentAnswerText = currentQuestion ? (answers[currentQuestion.id]?.text || '') : '';
 
     let currentWordCount = 0;
-    $: currentWordCount = currentAnswerText.trim().split(/\s+/).filter(Boolean).length;
+    $: currentWordCount = extractCleanWords(currentAnswerText).length;
     $: isAnswerValid = currentWordCount >= MIN_ANSWER_WORDS;
     $: allQuestionsAnswered = questions.length > 0 && questions.every(q => answers[q.id]?.submitted);
 
@@ -247,13 +248,13 @@
                             type="button"
                             on:click={handleRerollQuestion}
                             disabled={rerollsLeft === 0}
-                            class="cut-sm px-2.5 py-1 border font-mono text-xs font-bold uppercase transition-colors inline-flex items-center gap-1 {
+                            class="cut-sm min-h-[40px] px-3 py-1.5 border font-mono text-xs font-bold uppercase transition-colors inline-flex items-center gap-1.5 {
                                 rerollsLeft === 0
                                 ? 'bg-neutral-900 border-neutral-700 text-neutral-500 opacity-65 cursor-not-allowed'
                                 : 'bg-purple-950/80 border-purple-400 text-purple-200 hover:bg-purple-900 cursor-pointer'
                             }"
                         >
-                            <ArcadeIcon name="refresh" className="w-3 h-3" />
+                            <ArcadeIcon name="refresh" className="w-3.5 h-3.5" />
                             <span>{$t.reroll || 'Re-Roll'} ({rerollsLeft})</span>
                         </button>
 
@@ -261,13 +262,13 @@
                             type="button"
                             on:click={handleTimeBoost}
                             disabled={hasUsedTimeBoost}
-                            class="cut-sm px-2.5 py-1 border font-mono text-xs font-bold uppercase transition-colors inline-flex items-center gap-1 {
+                            class="cut-sm min-h-[40px] px-3 py-1.5 border font-mono text-xs font-bold uppercase transition-colors inline-flex items-center gap-1.5 {
                                 hasUsedTimeBoost
                                 ? 'bg-neutral-900 border-neutral-700 text-neutral-500 opacity-65 cursor-not-allowed'
                                 : 'bg-amber-950/80 border-amber-400 text-amber-200 hover:bg-amber-900 cursor-pointer'
                             }"
                         >
-                            <ArcadeIcon name="clock" className="w-3 h-3" />
+                            <ArcadeIcon name="clock" className="w-3.5 h-3.5" />
                             <span>{$t.timeBoost || '+30s'} ({hasUsedTimeBoost ? '0' : '1'})</span>
                         </button>
                     </div>

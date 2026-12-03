@@ -3,7 +3,8 @@ import * as manager from '../manager.js';
 import * as battleService from '../services/battleService.js';
 import * as timerService from '../services/timerService.js';
 import * as helpers from '../helpers.js';
-import { TIMEOUT_ANSWER_PLACEHOLDER } from '../../src/lib/config.js';
+import { MIN_ANSWER_WORDS, TIMEOUT_ANSWER_PLACEHOLDER } from '../../shared/config.js';
+import { extractCleanWords } from '../../shared/textUtils.js';
 
 export function handleSubmitAnswer(io, socket, { gameId, playerId, questionId, answer }) {
     const game = manager.getGame(gameId);
@@ -12,6 +13,14 @@ export function handleSubmitAnswer(io, socket, { gameId, playerId, questionId, a
 
     const player = helpers.getAuthenticatedPlayer(game, socket, playerId);
     if (!player) return;
+
+    if (extractCleanWords(answer).length < MIN_ANSWER_WORDS) {
+        return socket.emit?.('error-message', {
+            key: 'validationFailed',
+            defaultText: `Answer must contain at least ${MIN_ANSWER_WORDS} words.`,
+            fatal: false
+        });
+    }
 
     const pa = game.playerAnswers[player.id];
     if (!pa) return;

@@ -1,0 +1,7 @@
+2. "battlePrompts" (Word Scramble Matchups):
+- Generate EXACTLY ${numBattlePrompts} unique prompts grounded in ${theme}. (If 0, return [].)
+- Tone: ${battlePromptToneInstruction}
+- Punchy conversational English (5–10 words); players only build answers from friends' harvested words + prompt words.
+- NO blanks ("____") or dangling prepositions — end with ":" or an open question.
+- CRITICAL THEMATIC ANCHORING: Anchor every prompt with a concrete role, object, or setting from ${theme}.
+- FORMAT DIVERSITY: Rotate angles across the round (Warning sign, 1-star review, Overheard quote, Job requirement, House rule, Disclaimer, Sales pitch, Announcement); never repeat an opening stem.

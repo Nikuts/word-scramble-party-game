@@ -3,9 +3,8 @@
     import { formatVotesLabel } from '../../../ui_text.js';
     import PixelAvatar from '../../shared/PixelAvatar.svelte';
     import ArcadeIcon from '../../shared/ArcadeIcon.svelte';
-    import { renderBattleRecapCanvas, getWordAuthorHex } from '../../battleRecapCanvas.js';
-    import { TIMEOUT_ANSWER_PLACEHOLDER } from '../../../../shared/config.js';
     import { getFinaleModeMeta } from '../../../../shared/finalRoundModes.js';
+    import { formatBattleAnswerText, getWordAuthorHex } from '../../../../shared/textUtils.js';
 
     export let game;
     export let player = undefined;
@@ -38,20 +37,7 @@
     }
 
     function renderAnswer(answer, finaleMeta = null) {
-        if (typeof answer === 'string') {
-            if (answer === TIMEOUT_ANSWER_PLACEHOLDER) return `(${$t.noAnswerSubmitted})`;
-            return answer;
-        }
-        if (typeof answer === 'object' && answer !== null && (answer.title || answer.tagline)) {
-            let title = (answer.title || '...').trim();
-            let tagline = (answer.tagline || '...').trim();
-            if (title === TIMEOUT_ANSWER_PLACEHOLDER) title = `(${$t.noAnswerSubmitted})`;
-            if (tagline === TIMEOUT_ANSWER_PLACEHOLDER || tagline === '') tagline = '...';
-            const l1 = finaleMeta?.line1ShortLabel || ($t.title || 'Title');
-            const l2 = finaleMeta?.line2ShortLabel || ($t.tagline || 'Tagline');
-            return `${l1}: ${title}\n${l2}: ${tagline}`;
-        }
-        return `(${$t.noAnswerSubmitted})`;
+        return formatBattleAnswerText(answer, { finaleMeta, dict: $t });
     }
 
     async function saveAsImage(battle, roundLabel, orientation) {
@@ -59,6 +45,7 @@
         savingImageId = `${battle.id}-${orientation}`;
 
         try {
+            const { renderBattleRecapCanvas } = await import('../../battleRecapCanvas.js');
             const blob = await renderBattleRecapCanvas({
                 battle,
                 players: game.players || [],

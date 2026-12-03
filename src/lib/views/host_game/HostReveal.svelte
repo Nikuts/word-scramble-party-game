@@ -6,8 +6,9 @@
     import PixelAvatar from '../../shared/PixelAvatar.svelte';
     import ArcadeIcon from '../../shared/ArcadeIcon.svelte';
     import HexBadge from '../../shared/HexBadge.svelte';
-    import { TIMEOUT_ANSWER_PLACEHOLDER } from '../../../../shared/config.js';
     import { getFinaleModeMeta } from '../../../../shared/finalRoundModes.js';
+    import { formatBattleAnswerText } from '../../../../shared/textUtils.js';
+    import { stripLeadingEmoji } from '../../accolades.js';
 
     export let animatedScores = {};
 
@@ -20,29 +21,20 @@
     });
 
     function renderAnswer(answer, finaleMeta = null) {
-        if (typeof answer === 'string') {
-            if (answer === TIMEOUT_ANSWER_PLACEHOLDER) return `(${$t.noAnswerSubmitted || 'No answer submitted'})`;
-            return answer;
-        }
-        if (typeof answer === 'object' && answer !== null && (answer.title || answer.tagline)) {
-            let title = (answer.title || '...').trim();
-            let tagline = (answer.tagline || '...').trim();
-            if (title === TIMEOUT_ANSWER_PLACEHOLDER) title = `(${$t.noAnswerSubmitted || 'No answer submitted'})`;
-            if (tagline === TIMEOUT_ANSWER_PLACEHOLDER || tagline === '') tagline = '...';
-            const l1 = finaleMeta?.line1ShortLabel || ($t.title || 'Title');
-            const l2 = finaleMeta?.line2ShortLabel || ($t.tagline || 'Tagline');
-            return `${l1}: ${title}\n${l2}: ${tagline}`;
-        }
-        return `(${$t.noAnswerSubmitted || 'No answer submitted'})`;
+        return formatBattleAnswerText(answer, { finaleMeta, dict: $t });
     }
 
+    const AUTHOR_COLOR_CLASSES = [
+        'text-cyan-300 font-bold',
+        'text-pink-300 font-bold',
+        'text-emerald-300 font-bold',
+        'text-amber-300 font-bold',
+        'text-purple-300 font-bold'
+    ];
+
     function getWordColorClass(authorIndex) {
-        if (authorIndex === 0) return 'text-cyan-300 font-bold';
-        if (authorIndex === 1) return 'text-pink-300 font-bold';
-        if (authorIndex === 2) return 'text-emerald-300 font-bold';
-        if (authorIndex === 3) return 'text-amber-300 font-bold';
-        if (authorIndex === 4) return 'text-purple-300 font-bold';
-        return 'text-neutral-300';
+        if (typeof authorIndex !== 'number' || authorIndex < 0) return 'text-neutral-300';
+        return AUTHOR_COLOR_CLASSES[authorIndex % AUTHOR_COLOR_CLASSES.length];
     }
 
     function getRevealPunchlineSizeClass(answer, isQuad, isTrio, isFinal, finaleMeta = null) {
@@ -104,7 +96,7 @@
     {@const isFinal = Boolean(battle.genre || battle.formatConfig?.formatType === 'multi_line')}
     {@const finaleMeta = isFinal ? getFinaleModeMeta(battle, $t) : null}
     {@const maxNamedVoters = isQuad ? 2 : 3}
-    {@const formatLabel = isQuad ? ($t.quadLabel || '4-WAY BRAWL') : (isTrio ? ($t.brawlLabel || '3-WAY BRAWL') : ($t.showdownLabel || '1-ON-1 SHOWDOWN'))}
+    {@const formatLabel = stripLeadingEmoji(isQuad ? ($t.quadLabel || '4-WAY BRAWL') : (isTrio ? ($t.brawlLabel || '3-WAY BRAWL') : ($t.showdownLabel || '1-ON-1 SHOWDOWN')))}
 
     {@const aggregatedRoyalties = getAggregatedRoyalties(battle.royalties)}
 
@@ -112,7 +104,7 @@
     <div class="relative z-10 w-full cut-md host-hud-surface border-2 border-[color:rgba(var(--color-primary-rgb),0.72)] px-4 sm:px-6 py-2.5 sm:py-3 2xl:py-4 flex flex-wrap items-center justify-between gap-2 sm:gap-3 flex-shrink-0">
         <div class="min-w-0 flex-1 text-left">
             <span class="text-xs sm:text-sm 2xl:text-base font-display text-fuchsia-300 uppercase tracking-widest block mb-0.5">
-                {($t.results || 'REVEAL').toUpperCase()} // {isFinal ? finaleMeta.crestLabel.toUpperCase() : formatLabel}
+                {($t.results || 'REVEAL').toUpperCase()} // {(isFinal ? stripLeadingEmoji(finaleMeta.crestLabel) : formatLabel).toUpperCase()}
             </span>
             {#if isFinal}
                 <div class="flex flex-wrap items-center gap-2 mb-0.5">
@@ -178,7 +170,7 @@
                 <div class="flex items-center justify-between gap-2 pb-1.5 2xl:pb-2.5 border-b border-[#332e59]">
                     <div class="flex items-center gap-2.5 2xl:gap-3.5 min-w-0">
                         <div class="{isQuad ? 'w-9 h-9 2xl:w-12 2xl:h-12' : 'w-11 h-11 sm:w-12 sm:h-12 lg:w-14 lg:h-14 2xl:w-16 2xl:h-16'} flex-shrink-0">
-                            <PixelAvatar avatar={p?.avatar || '❓'} />
+                            <PixelAvatar avatar={p?.avatar || '❓'} decorative={true} />
                         </div>
                         <div class="min-w-0 text-left">
                             <span class="font-display {isQuad ? 'text-sm sm:text-base 2xl:text-xl' : 'text-base sm:text-xl 2xl:text-2xl'} text-white block leading-tight line-clamp-1 break-words">{p?.name || $t.disconnected}</span>
@@ -281,7 +273,7 @@
                         {#each visibleVoters as voter (voter.id)}
                             <div class="cut-sm flex items-center gap-1 bg-[#0a0914] border border-[#332e59] px-2 py-0.5 2xl:px-2.5 2xl:py-1 text-xs 2xl:text-sm font-display text-slate-100" title={voter.name}>
                                 <div class="w-4 h-4 2xl:w-5 2xl:h-5 flex-shrink-0">
-                                    <PixelAvatar avatar={voter.avatar || '❓'} />
+                                    <PixelAvatar avatar={voter.avatar || '❓'} decorative={true} />
                                 </div>
                                 <span class="whitespace-nowrap">{voter.name}</span>
                             </div>

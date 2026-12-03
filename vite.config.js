@@ -38,6 +38,9 @@ export default defineConfig({
   },
   test: {
     include: ['test/**/*.{test,spec}.{js,ts}'],
-    exclude: ['e2e/**', 'node_modules/**']
+    exclude: ['e2e/**', 'node_modules/**'],
+    env: {
+      DISABLE_GEMINI_AI: '1'
+    }
   }
 })

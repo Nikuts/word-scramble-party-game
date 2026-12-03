@@ -15,9 +15,12 @@
         : null;
     $: playerCount = $gamePlayers.length;
 
-    $: rankByPlayerId = [...$gamePlayers]
-        .sort((a, b) => ((b.score || 0) - (a.score || 0)))
-        .reduce((acc, p, idx) => { acc[p.id] = idx + 1; return acc; }, {});
+    $: rankByPlayerId = $gamePlayers.reduce((acc, p) => {
+        const s = p.score || 0;
+        acc[p.id] = $gamePlayers.filter(other => (other.score || 0) > s).length + 1;
+        return acc;
+    }, {});
+    $: hasAnyScore = $gamePlayers.some(p => (p.score || 0) > 0);
 
     $: finishedCount = $gamePlayers.filter(p => {
         const total = isQuestion
@@ -77,7 +80,7 @@
                 <!-- Header: Avatar + Name + Crown + Score + Rank -->
                 <div class="flex items-center {playerCount > 8 ? 'gap-2 2xl:gap-3.5 mb-0.5 2xl:mb-1.5' : 'gap-2.5 2xl:gap-3.5 mb-2'} min-w-0">
                     <div class="{playerCount <= 6 ? 'w-12 h-12 sm:w-14 sm:h-14 lg:w-16 lg:h-16 2xl:w-20 2xl:h-20' : (playerCount <= 8 ? 'w-10 h-10 2xl:w-14 2xl:h-14' : 'w-8 h-8 xl:w-10 xl:h-10 2xl:w-16 2xl:h-16')} flex-shrink-0">
-                        <PixelAvatar avatar={p.avatar} />
+                        <PixelAvatar avatar={p.avatar} decorative={true} />
                     </div>
                     <div class="min-w-0 flex-1 text-left">
                         <div class="flex items-center gap-1.5 min-w-0">
@@ -93,7 +96,7 @@
                             <span class="cut-sm {playerCount > 8 ? 'px-1.5 py-0.5 2xl:px-2.5 2xl:py-1 text-[10px] xl:text-[11px] 2xl:text-sm' : 'px-2 py-0.5 2xl:px-2.5 2xl:py-1 text-xs 2xl:text-sm'} bg-[#0a0914] border border-cyan-500/50 text-cyan-300 font-mono font-bold leading-none truncate">
                                 {Math.round(animatedScores[p.id] || p.score)} {$t.pts || 'PTS'}
                             </span>
-                            <span class="font-mono {playerCount > 8 ? 'text-[10px] xl:text-xs 2xl:text-sm' : 'text-xs 2xl:text-sm'} text-slate-400 font-bold flex-shrink-0">#{rank}</span>
+                            <span class="font-mono {playerCount > 8 ? 'text-[10px] xl:text-xs 2xl:text-sm' : 'text-xs 2xl:text-sm'} text-slate-400 font-bold flex-shrink-0">{hasAnyScore ? `#${rank}` : '—'}</span>
                         </div>
                     </div>
                 </div>

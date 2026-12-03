@@ -12,7 +12,7 @@ import {
     SLOWPOKE_GET_READY_SECONDS,
     SLOWPOKE_SECONDS_PER_QUESTION,
     QUESTION_FINAL_SYNC_GRACE_MS
-} from '../../src/lib/config.js';
+} from '../../shared/config.js';
 
 export function ensureFinalRoundMode(game, rng = Math.random) {
     if (!game) return 'movie';
@@ -46,13 +46,23 @@ export function commitFinalRoundMode(game, rng = Math.random) {
     return mode;
 }
 
-export function getFallbackRoundData(language, usedThemes = []) {
+export function getFallbackRoundData(language, usedThemes = [], preferredTheme = null) {
     const fallbackSet = FALLBACK_CONTENT[language] || FALLBACK_CONTENT.en;
-    const availablePacks = fallbackSet.filter(pack => !usedThemes.includes(pack.theme));
-    const themeSetToUse = availablePacks.length > 0 ? availablePacks : fallbackSet;
-    
-    const randomThemePack = themeSetToUse[Math.floor(Math.random() * themeSetToUse.length)];
-    
+    let randomThemePack = null;
+
+    if (preferredTheme && typeof preferredTheme === 'string') {
+        const normalizedPreferred = preferredTheme.trim().toLowerCase();
+        randomThemePack = fallbackSet.find(
+            pack => String(pack?.theme || '').trim().toLowerCase() === normalizedPreferred
+        ) || null;
+    }
+
+    if (!randomThemePack) {
+        const availablePacks = fallbackSet.filter(pack => !usedThemes.includes(pack.theme));
+        const themeSetToUse = availablePacks.length > 0 ? availablePacks : fallbackSet;
+        randomThemePack = themeSetToUse[Math.floor(Math.random() * themeSetToUse.length)];
+    }
+
     const playerQuestions = helpers.shuffleArray([...randomThemePack.playerQuestions]);
     const battlePrompts = helpers.shuffleArray([...randomThemePack.battlePrompts]);
     const fallbackWords = (FALLBACK_WORDS[language] || FALLBACK_WORDS.en)
@@ -120,7 +130,7 @@ export function prefetchNextRoundData(game) {
         const finaleMode = ensureFinalRoundMode(game);
         const finalPromise = (async () => {
             try {
-                const { generateBattlePairings } = await import('./battleService.js');
+                const { generateBattlePairings } = await import('./pairingService.js');
                 const battleGroups = generateBattlePairings(
                     game.players.map(p => p.id),
                     nextRoundIndex,
@@ -134,7 +144,8 @@ export function prefetchNextRoundData(game) {
                     game.is18PlusMode,
                     game.sillyMode,
                     getAvoidFinalPromptsForMode(game.usedFinalPrompts, finaleMode, 12),
-                    finaleMode
+                    finaleMode,
+                    { numPlayers }
                 );
                 if (finalPrompts && (game.gameInstanceId || 1) === expectedInstanceId && game.phase !== 'lobby' && game.theme === expectedTheme) {
                     game.prefetchedFinalRoundPrompts = finalPrompts;
@@ -228,11 +239,20 @@ export async function startNextRound(io, game) {
     if (!Array.isArray(game.usedFallbackThemes)) game.usedFallbackThemes = [];
     const useFallback = game.geminiApiErrorCount >= 3;
 
+    const recordUsedFallbackThemeIfNeeded = (pickedTheme) => {
+        if (!pickedTheme) return;
+        const chosenMatchesActive = game.theme
+            && String(game.theme).trim().toLowerCase() === String(pickedTheme).trim().toLowerCase();
+        if (!chosenMatchesActive && !game.usedFallbackThemes.includes(pickedTheme)) {
+            game.usedFallbackThemes.push(pickedTheme);
+        }
+    };
+
     if (!roundData) {
         if (useFallback) {
             console.log(`[Game ${game.id}] Gemini API disabled due to repeated failures. Using fallback content.`);
-            const fallbackData = getFallbackRoundData(game.language, game.usedFallbackThemes);
-            game.usedFallbackThemes.push(fallbackData.theme);
+            const fallbackData = getFallbackRoundData(game.language, game.usedFallbackThemes, game.theme);
+            recordUsedFallbackThemeIfNeeded(fallbackData.theme);
             roundData = { ...fallbackData };
             if (!finalTheme) finalTheme = fallbackData.theme;
         } else {
@@ -268,8 +288,8 @@ export async function startNextRound(io, game) {
 
             if (!roundData && game.geminiApiErrorCount >= 3) {
                 console.log(`[Game ${game.id}] Gemini API failed ${game.geminiApiErrorCount} times. Switching to fallback content.`);
-                const fallbackData = getFallbackRoundData(game.language, game.usedFallbackThemes);
-                game.usedFallbackThemes.push(fallbackData.theme);
+                const fallbackData = getFallbackRoundData(game.language, game.usedFallbackThemes, game.theme);
+                recordUsedFallbackThemeIfNeeded(fallbackData.theme);
                 roundData = { ...fallbackData };
                 if (!finalTheme) finalTheme = fallbackData.theme;
             }
@@ -278,8 +298,8 @@ export async function startNextRound(io, game) {
         
     if (!roundData) {
         console.warn(`[Game ${game.id}] AI round generation returned null. Falling back to built-in content pack.`);
-        const fallbackData = getFallbackRoundData(game.language, game.usedFallbackThemes);
-        game.usedFallbackThemes.push(fallbackData.theme);
+        const fallbackData = getFallbackRoundData(game.language, game.usedFallbackThemes, game.theme);
+        recordUsedFallbackThemeIfNeeded(fallbackData.theme);
         roundData = { ...fallbackData };
         if (!finalTheme) finalTheme = fallbackData.theme;
     }
@@ -323,9 +343,11 @@ export async function startNextRound(io, game) {
     game.reserveQuestions = {};
 
     // Build a deduplicated pool of unseen spare questions across all sets and fallback packs
-    const fallbackQuestionPool = helpers.shuffleArray(
-        ((FALLBACK_CONTENT[game.language] || FALLBACK_CONTENT.en || []).flatMap(p => (p.playerQuestions || []).flat()))
-    ).filter(q => q && !usedQuestionsSet.has(q));
+    const uniqueFallbackQuestions = Array.from(new Set(
+        (FALLBACK_CONTENT[game.language] || FALLBACK_CONTENT.en || []).flatMap(p => (p.playerQuestions || []).flat())
+    ));
+    const fallbackQuestionPool = helpers.shuffleArray(uniqueFallbackQuestions)
+        .filter(q => q && !usedQuestionsSet.has(q));
 
     const extraQuestions = [
         ...shuffledQuestionSets.slice(game.players.length).flat().filter(q => q && !usedQuestionsSet.has(q)),
@@ -333,6 +355,7 @@ export async function startNextRound(io, game) {
     ];
 
     const instancePrefix = (game.gameInstanceId && game.gameInstanceId > 1) ? `g${game.gameInstanceId}-` : '';
+    const isUaLang = game.language === 'ua' || game.language === 'uk';
 
     game.players.forEach((player, playerIndex) => {
         const rawSet = shuffledQuestionSets[playerIndex % Math.max(1, shuffledQuestionSets.length)] || [];
@@ -362,15 +385,32 @@ export async function startNextRound(io, game) {
             }
         }
         
-        // Spare questions for this player
-        const playerReserves = [
-            ...unseenInSet.filter(q => !mainQuestions.includes(q)),
-            ...(extraQuestions.length > 0 ? [extraQuestions.shift()] : [])
-        ].filter(Boolean);
+        // Spare questions for this player (deduplicated against all already-dealt questions)
+        const playerReserves = [];
+        for (const q of unseenInSet) {
+            if (q && !mainQuestions.includes(q) && !usedQuestionsSet.has(q)) {
+                playerReserves.push(q);
+                usedQuestionsSet.add(q);
+                game.usedQuestions.push(q);
+            }
+        }
+        while (playerReserves.length === 0 && extraQuestions.length > 0) {
+            const nextReserve = extraQuestions.shift();
+            if (nextReserve && !usedQuestionsSet.has(nextReserve)) {
+                playerReserves.push(nextReserve);
+                usedQuestionsSet.add(nextReserve);
+                game.usedQuestions.push(nextReserve);
+            }
+        }
         
         if (playerReserves.length === 0) {
-            const fallbackPack = getFallbackRoundData(game.language, game.usedFallbackThemes);
-            playerReserves.push(fallbackPack.playerQuestions[0]?.[0] || 'What is your secret superpower?');
+            const fallbackPack = getFallbackRoundData(game.language, game.usedFallbackThemes, game.theme);
+            const fallbackQ = fallbackPack.playerQuestions[0]?.[0] || (
+                isUaLang
+                    ? 'Яка ваша найбільш безглузда суперсила для буденного життя?'
+                    : 'What is your most useless secret superpower?'
+            );
+            playerReserves.push(fallbackQ);
         }
         
         game.reserveQuestions[player.id] = playerReserves;
@@ -378,7 +418,7 @@ export async function startNextRound(io, game) {
         game.playerAnswers[player.id] = {
             questions: mainQuestions.map((qText, i) => ({
                 id: `q-${instancePrefix}${game.currentRound}-${i}-${player.id}`,
-                text: qText || `Fallback Question ${i+1}`,
+                text: qText || (isUaLang ? `Запитання ${i + 1}` : `Fallback Question ${i + 1}`),
                 answer: ''
             })),
             rerollsLeft: 1,

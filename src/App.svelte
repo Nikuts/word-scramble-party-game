@@ -2,12 +2,10 @@
   import { onMount } from 'svelte';
   import { view, language, isLoading, isReconnecting, error, t, joinForm, initializeSocket, reconnectSocket, resetToMenu, gameState, tvMode } from './stores.js';
 
-  // Import all possible view components
+  // Import lightweight entry view components; heavy host/player/dev views are lazy-loaded on demand
   import Language from './lib/views/Language.svelte';
   import MainMenu from './lib/views/MainMenu.svelte';
   import JoinPrompt from './lib/views/JoinPrompt.svelte';
-  import HostDisplay from './lib/views/HostDisplay.svelte';
-  import PlayerGame from './lib/views/PlayerGame.svelte';
   import Instructions from './lib/views/Instructions.svelte';
 
   // Import shared components
@@ -20,20 +18,34 @@
   import { get } from 'svelte/store';
 
   const initialUrlParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
-  let isDevHarness = initialUrlParams ? (initialUrlParams.has('debug') || initialUrlParams.has('dev') || initialUrlParams.has('harness')) : false;
+  let isDevHarness = import.meta.env.DEV && initialUrlParams
+      ? (initialUrlParams.has('debug') || initialUrlParams.has('dev') || initialUrlParams.has('harness'))
+      : false;
   let LazyDevHarness = null;
   let LazySoundTestView = null;
+  let LazyHostDisplay = null;
+  let LazyPlayerGame = null;
 
-  $: if (isDevHarness && !LazyDevHarness) {
+  $: if (import.meta.env.DEV && isDevHarness && !LazyDevHarness) {
       import('./lib/dev/DevHarness.svelte').then((mod) => {
           LazyDevHarness = mod.default;
       });
   }
 
   let currentView = $view;
-  $: if (currentView === 'soundTest' && !LazySoundTestView) {
+  $: if (import.meta.env.DEV && currentView === 'soundTest' && !LazySoundTestView) {
       import('./lib/dev/SoundTestView.svelte').then((mod) => {
           LazySoundTestView = mod.default;
+      });
+  }
+  $: if ((currentView === 'hostDisplay' || $view === 'hostDisplay') && !LazyHostDisplay) {
+      import('./lib/views/HostDisplay.svelte').then((mod) => {
+          LazyHostDisplay = mod.default;
+      });
+  }
+  $: if ((currentView === 'playerGame' || $view === 'playerGame') && !LazyPlayerGame) {
+      import('./lib/views/PlayerGame.svelte').then((mod) => {
+          LazyPlayerGame = mod.default;
       });
   }
 
@@ -145,9 +157,9 @@
       window.addEventListener('online', handleOnline);
     }
 
-    // Check for debug / dev harness query params
+    // Check for debug / dev harness query params (strictly dev-only)
     const urlParams = new URLSearchParams(window.location.search);
-    if (urlParams.has('debug') || urlParams.has('dev') || urlParams.has('harness')) {
+    if (import.meta.env.DEV && (urlParams.has('debug') || urlParams.has('dev') || urlParams.has('harness'))) {
         isDevHarness = true;
         return;
     }
@@ -186,13 +198,11 @@
     language: Language,
     mainMenu: MainMenu,
     joinPrompt: JoinPrompt,
-    hostDisplay: HostDisplay,
-    playerGame: PlayerGame,
     instructions: Instructions,
   };
 </script>
 
-{#if isDevHarness}
+{#if import.meta.env.DEV && isDevHarness}
     {#if LazyDevHarness}
         <svelte:component this={LazyDevHarness} />
     {:else}
@@ -214,9 +224,21 @@
                 <LoadingSpinner message={$error.message || $t.pleaseWait} />
             {:else if $error.fatal}
                 <ErrorDisplay message={$error.message} on:reset={resetToMenu} />
-            {:else if currentView === 'soundTest'}
+            {:else if import.meta.env.DEV && currentView === 'soundTest'}
                 {#if LazySoundTestView}
                     <svelte:component this={LazySoundTestView} />
+                {:else}
+                    <LoadingSpinner message={$t.pleaseWait} />
+                {/if}
+            {:else if currentView === 'hostDisplay'}
+                {#if LazyHostDisplay}
+                    <svelte:component this={LazyHostDisplay} />
+                {:else}
+                    <LoadingSpinner message={$t.pleaseWait} />
+                {/if}
+            {:else if currentView === 'playerGame'}
+                {#if LazyPlayerGame}
+                    <svelte:component this={LazyPlayerGame} />
                 {:else}
                     <LoadingSpinner message={$t.pleaseWait} />
                 {/if}

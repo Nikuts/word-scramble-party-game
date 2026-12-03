@@ -8,13 +8,7 @@ Game theme: ${theme} | Silly: ${sillyMode} | 18+: ${is18PlusMode}
 - Avoid yes/no, single-word, abstract trivia, or proper nouns; vary syntax and ban clichés (cactus, pineapple, toaster, kazoo).
 - NEVER relate to ${theme} — questions harvest unrelated communal vocabulary.
 
-2. "battlePrompts" (Word Scramble Matchups):
-- Generate EXACTLY ${numBattlePrompts} unique prompts grounded in ${theme}. (If 0, return [].)
-- Tone: ${battlePromptToneInstruction}
-- Punchy conversational English (5–10 words); players only build answers from friends' harvested words + prompt words.
-- NO blanks ("____") or dangling prepositions — end with ":" or an open question.
-- CRITICAL THEMATIC ANCHORING: Anchor every prompt with a concrete role, object, or setting from ${theme}.
-- FORMAT DIVERSITY: Rotate angles across the round (Warning sign, 1-star review, Overheard quote, Job requirement, House rule, Disclaimer, Sales pitch, Announcement); never repeat an opening stem.
+${battlePromptsSection}
 
 3. "fallbackWords":
 - ${minFallbackPhrases}–${maxFallbackPhrases} unique 2–4 word helper phrases grounded in ${theme}: a balanced mix of combinable action verbs, expressive adjectives/adverbs, and concrete nouns (e.g. "rusty blender", "frantically apologizes", "suspiciously sticky floor").

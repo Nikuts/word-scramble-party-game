@@ -6,8 +6,9 @@
     import PixelAvatar from '../../shared/PixelAvatar.svelte';
     import ArcadeIcon from '../../shared/ArcadeIcon.svelte';
     import SvgReactionButtons from '../../shared/SvgReactionButtons.svelte';
-    import { TIMEOUT_ANSWER_PLACEHOLDER } from '../../../../shared/config.js';
     import { getFinaleModeMeta } from '../../../../shared/finalRoundModes.js';
+    import { formatBattleAnswerDisplay, formatBattleAnswerText } from '../../../../shared/textUtils.js';
+    import { stripLeadingEmoji } from '../../accolades.js';
 
     export let timer;
     export let battle = null;
@@ -42,20 +43,7 @@
         .filter(Boolean);
 
     function renderAnswer(answer, meta = null) {
-        if (typeof answer === 'string') {
-            if (answer === TIMEOUT_ANSWER_PLACEHOLDER) return `(${$t.noAnswerSubmitted || 'No answer'})`;
-            return answer;
-        }
-        if (typeof answer === 'object' && answer !== null && (answer.title || answer.tagline)) {
-            let title = (answer.title || '...').trim();
-            let tagline = (answer.tagline || '...').trim();
-            if (title === TIMEOUT_ANSWER_PLACEHOLDER || title === '') title = '...';
-            if (tagline === TIMEOUT_ANSWER_PLACEHOLDER || tagline === '') tagline = '...';
-            const l1 = meta?.line1ShortLabel || ($t.title || 'Title');
-            const l2 = meta?.line2ShortLabel || ($t.tagline || 'Tagline');
-            return `${l1}: ${title}\n${l2}: ${tagline}`;
-        }
-        return `(${$t.noAnswerSubmitted || 'No answer'})`;
+        return formatBattleAnswerText(answer, { finaleMeta: meta, dict: $t, defaultTimeoutText: 'No answer' });
     }
 </script>
 
@@ -65,11 +53,11 @@
     <header class="flex items-center justify-between gap-2 mb-2 flex-shrink-0 bg-[#131126] border border-[#332e59] cut-sm px-3 py-1.5">
         <span class="fighter-crest text-[11px] font-display bg-purple-950 text-purple-300 border border-purple-400/60">
             {#if battle?.competitors?.length === 4}
-                {$t.quadLabel || '4-WAY BRAWL'}
+                {stripLeadingEmoji($t.quadLabel || '4-WAY BRAWL')}
             {:else if battle?.competitors?.length === 3}
-                {$t.brawlLabel || '3-WAY BRAWL'}
+                {stripLeadingEmoji($t.brawlLabel || '3-WAY BRAWL')}
             {:else}
-                {$t.duoLabel || '1-ON-1 SHOWDOWN'}
+                {stripLeadingEmoji($t.duoLabel || '1-ON-1 SHOWDOWN')}
             {/if}
         </span>
         <SevenSegmentDisplay time={timer} showLabel={false} size="sm" disableLowWarning={true} />
@@ -108,7 +96,7 @@
                     {#if isWinner}
                         <ArcadeIcon name="crown" className="w-4 h-4" />
                     {/if}
-                    <span>{isWinner ? ($t.youWonTheBattle || 'YOU WON THE BATTLE!').replace(/^[\p{Extended_Pictographic}\uFE0F\u200D\s]+/u, '') : (isTieWinner ? ($t.tie || 'TIE!') : ($t.runnerUp || 'RUNNER-UP'))}</span>
+                    <span>{isWinner ? stripLeadingEmoji($t.youWonTheBattle || 'YOU WON THE BATTLE!') : (isTieWinner ? ($t.tie || 'TIE!') : ($t.runnerUp || 'RUNNER-UP'))}</span>
                 </div>
 
                 <div class="text-center my-1">
@@ -116,9 +104,9 @@
                         {$t.yourAnswer || 'Your Punchline'}
                     </span>
                     {#if typeof battle?.answers?.[player?.id] === 'object' && battle?.answers?.[player?.id] !== null && (battle.answers[player.id].title || battle.answers[player.id].tagline)}
-                        {@const myAns = battle.answers[player.id]}
-                        {@const fTitle = (myAns.title === TIMEOUT_ANSWER_PLACEHOLDER || !myAns.title?.trim()) ? '...' : myAns.title.trim()}
-                        {@const fTagline = (myAns.tagline === TIMEOUT_ANSWER_PLACEHOLDER || !myAns.tagline?.trim()) ? '...' : myAns.tagline.trim()}
+                        {@const myAns = formatBattleAnswerDisplay(battle.answers[player.id], { timeoutLabel: `(${$t.noAnswerSubmitted || 'No answer'})` })}
+                        {@const fTitle = myAns.title}
+                        {@const fTagline = myAns.tagline}
                         <div class="bg-[#070610] border border-[#332e59] cut-sm p-2.5 sm:p-3 text-sm sm:text-base font-bold text-white leading-relaxed break-words text-left space-y-1">
                             <div>
                                 <span class="font-display {finaleMeta?.isNews ? 'text-rose-300' : (finaleMeta?.isProduct ? 'text-amber-300' : 'text-cyan-300')} mr-1.5 text-xs uppercase">{finaleMeta?.line1ShortLabel || ($t.title || 'Title')}:</span>
@@ -182,7 +170,7 @@
                         {#each votersForMe as voter}
                             <div class="cut-sm flex items-center gap-1 bg-[#0a0914] border border-[#332e59] px-2 py-0.5 text-xs font-display text-slate-200">
                                 <div class="w-4 h-4 flex-shrink-0">
-                                    <PixelAvatar avatar={voter.avatar} className="w-full h-full" />
+                                    <PixelAvatar avatar={voter.avatar} className="w-full h-full" decorative={true} />
                                 </div>
                                 <span>{voter.name}</span>
                             </div>

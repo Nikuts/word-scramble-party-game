@@ -1,8 +1,9 @@
 <!-- src/lib/views/host_game/HostVoting.svelte -->
 <script>
     import { t, tvMode, gameState, gamePlayers } from '../../../stores.js';
-    import { TIMEOUT_ANSWER_PLACEHOLDER } from '../../../../shared/config.js';
     import { getFinaleModeMeta } from '../../../../shared/finalRoundModes.js';
+    import { formatBattleAnswerDisplay, formatBattleAnswerText } from '../../../../shared/textUtils.js';
+    import { stripLeadingEmoji } from '../../accolades.js';
     import HexBadge from '../../shared/HexBadge.svelte';
 
     const cardStyles = [
@@ -13,20 +14,7 @@
     ];
 
     function renderAnswer(answer, finaleMeta = null) {
-        if (typeof answer === 'string') {
-            if (answer === TIMEOUT_ANSWER_PLACEHOLDER) return `(${$t.noAnswerSubmitted || 'No answer submitted'})`;
-            return answer;
-        }
-        if (typeof answer === 'object' && answer !== null && (answer.title || answer.tagline)) {
-            let title = (answer.title || '...').trim();
-            let tagline = (answer.tagline || '...').trim();
-            if (title === TIMEOUT_ANSWER_PLACEHOLDER) title = `(${$t.noAnswerSubmitted || 'No answer submitted'})`;
-            if (tagline === TIMEOUT_ANSWER_PLACEHOLDER || tagline === '') tagline = '...';
-            const l1 = finaleMeta?.line1ShortLabel || ($t.title || 'Title');
-            const l2 = finaleMeta?.line2ShortLabel || ($t.tagline || 'Tagline');
-            return `${l1}: ${title}\n${l2}: ${tagline}`;
-        }
-        return `(${$t.noAnswerSubmitted || 'No answer submitted'})`;
+        return formatBattleAnswerText(answer, { finaleMeta, dict: $t });
     }
 
     function getPunchlineSizeClass(answerText, isQuad, isTrio, isFinal) {
@@ -63,7 +51,7 @@
     {@const isTrio = competitorCount === 3}
     {@const isFinal = Boolean(battle.genre || battle.formatConfig?.formatType === 'multi_line')}
     {@const finaleMeta = isFinal ? getFinaleModeMeta(battle, $t) : null}
-    {@const formatBadgeText = isQuad ? ($t.quadLabel || '4-WAY BRAWL') : (isTrio ? ($t.brawlLabel || '3-WAY BRAWL') : ($t.showdownLabel || '1-ON-1 SHOWDOWN'))}
+    {@const formatBadgeText = stripLeadingEmoji(isQuad ? ($t.quadLabel || '4-WAY BRAWL') : (isTrio ? ($t.brawlLabel || '3-WAY BRAWL') : ($t.showdownLabel || '1-ON-1 SHOWDOWN')))}
     {@const votedCount = battle.votedCount ?? Object.keys(battle.votes || {}).length}
     {@const totalVoters = battle.totalVoters ?? $gamePlayers.filter(p => !(battle.competitors || []).includes(p.id)).length}
     {@const percentage = totalVoters > 0 ? Math.round((votedCount / totalVoters) * 100) : 0}
@@ -73,7 +61,7 @@
         <div class="flex flex-wrap items-center justify-between gap-3">
             <div class="min-w-0 flex-1 text-left">
                 <span class="text-xs sm:text-sm 2xl:text-base font-display text-fuchsia-300 uppercase tracking-widest block mb-0.5">
-                    {($t.voteForBestAnswer || 'VOTE ON YOUR PHONES').toUpperCase()} // {isFinal ? finaleMeta.crestLabel.toUpperCase() : formatBadgeText}
+                    {($t.voteForBestAnswer || 'VOTE ON YOUR PHONES').toUpperCase()} // {(isFinal ? stripLeadingEmoji(finaleMeta.crestLabel) : formatBadgeText).toUpperCase()}
                 </span>
                 {#if isFinal}
                     <div class="flex flex-wrap items-center gap-2 mb-0.5">
@@ -115,8 +103,9 @@
 
                 <div class="flex-1 min-h-0 overflow-y-auto flex items-center justify-center bg-[#070610] border border-[#332e59] cut-sm py-3 px-4 2xl:py-5 2xl:px-6 w-full">
                     {#if typeof opt.answer === 'object' && opt.answer !== null && (opt.answer.title || opt.answer.tagline)}
-                        {@const fTitle = (opt.answer.title === TIMEOUT_ANSWER_PLACEHOLDER || !opt.answer.title) ? `(${$t.noAnswerSubmitted || 'No answer submitted'})` : opt.answer.title.trim()}
-                        {@const fTagline = (opt.answer.tagline === TIMEOUT_ANSWER_PLACEHOLDER || !opt.answer.tagline?.trim()) ? '...' : opt.answer.tagline.trim()}
+                        {@const formattedObj = formatBattleAnswerDisplay(opt.answer, { timeoutLabel: `(${$t.noAnswerSubmitted || 'No answer submitted'})` })}
+                        {@const fTitle = formattedObj.title}
+                        {@const fTagline = formattedObj.tagline}
                         <div class="text-left w-full space-y-2 my-auto {punchlineClass} font-sans font-bold text-slate-100 leading-snug">
                             <div class="break-words">
                                 <span class="font-display {finaleMeta?.isNews ? 'text-rose-300' : (finaleMeta?.isProduct ? 'text-amber-300' : 'text-cyan-300')} mr-1.5 text-xs sm:text-sm uppercase">{finaleMeta?.line1ShortLabel || ($t.title || 'Title')}:</span>

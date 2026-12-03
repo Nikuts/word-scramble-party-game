@@ -1,6 +1,5 @@
 // src/lib/audio/musicManager.js
 import { MUSIC_THEMES, MUSIC_THEME_METADATA, getTracksForStage, mapPhaseToMusicStage } from './musicTracks.js';
-import { MusicSynthesizer } from './musicSynthesizer.js';
 
 function clampVolume(value) {
     const num = Number(value);
@@ -363,12 +362,20 @@ class BackgroundMusicManager {
     // PROCEDURAL SYNTHESIZER API (SOUNDTESTVIEW COMPARISON)
     // =========================================================================
 
+    async _ensureSynth() {
+        if (!this.ctx) return null;
+        if (!this.synth) {
+            const { MusicSynthesizer } = await import('./musicSynthesizer.js');
+            if (this.ctx && !this.synth) {
+                this.synth = new MusicSynthesizer(this.ctx);
+            }
+        }
+        return this.synth;
+    }
+
     setAudioContext(audioCtx) {
         if (!audioCtx) return;
         this.ctx = audioCtx;
-        if (!this.synth) {
-            this.synth = new MusicSynthesizer(this.ctx);
-        }
     }
 
     getTheme() {
@@ -409,20 +416,19 @@ class BackgroundMusicManager {
             } catch (e) {}
         }
 
-        if (!this.synth) {
-            this.synth = new MusicSynthesizer(this.ctx);
-        }
+        const synth = await this._ensureSynth();
+        if (!synth) return;
 
         const effectiveVolume = this.isMuted ? 0.0001 : (this.isDucked ? this.baseVolume * 0.22 : this.baseVolume);
         const synthStyle = MUSIC_THEME_METADATA[this.currentTheme]?.synthStyle || 'deep_lofi_bass';
 
         if (!this.isPlaying) {
-            await this.synth.play(synthStyle, stageKey, effectiveVolume);
+            await synth.play(synthStyle, stageKey, effectiveVolume);
             this.isPlaying = true;
         } else {
-            this.synth.switchTheme(synthStyle);
-            this.synth.switchPhase(stageKey);
-            this.synth.setGain(effectiveVolume, options.fadeDuration || 0.3);
+            synth.switchTheme(synthStyle);
+            synth.switchPhase(stageKey);
+            synth.setGain(effectiveVolume, options.fadeDuration || 0.3);
         }
     }
 

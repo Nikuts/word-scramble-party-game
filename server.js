@@ -10,7 +10,6 @@ import { fileURLToPath } from 'url';
 import fs from 'fs';
 import { initAiClient } from './geminiService.js';
 import { registerEventHandlers } from './game/handlers.js';
-import { getLocalIpAddress } from './game/helpers.js';
 import { startGarbageCollector, stopGarbageCollector, stopEventLoopMonitor } from './game/manager.js';
 import { terminateWordBankWorker } from './game/services/battleService.js';
 
@@ -25,6 +24,14 @@ startGarbageCollector(30 * 60 * 1000);
 
 const app = express();
 
+// Baseline HTTP security headers
+app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'same-origin');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    next();
+});
+
 // Enable Gzip/Deflate compression for all HTTP responses
 app.use(compression({
     filter: (req, res) => {
@@ -34,10 +41,14 @@ app.use(compression({
     threshold: 1024 // Only compress responses > 1KB
 }));
 
+const corsOrigins = process.env.CORS_ORIGIN
+    ? process.env.CORS_ORIGIN.split(',').map(s => s.trim()).filter(Boolean)
+    : "*";
+
 const server = http.createServer(app);
 const io = new SocketIOServer(server, {
     cors: {
-        origin: "*",
+        origin: corsOrigins.length === 0 ? "*" : corsOrigins,
         methods: ["GET", "POST"]
     },
     transports: ['websocket', 'polling'],
@@ -51,6 +62,17 @@ io.on('connection', (socket) => {
     registerEventHandlers(io, socket);
 });
 
+const PORT = process.env.PORT || 3000;
+const viteCacheDir = Number(PORT) === 3000
+    ? 'node_modules/.vite'
+    : path.join(__dirname, 'node_modules', `.vite-${PORT}`);
+const viteServerConfig = process.env.DISABLE_HMR === '1'
+    ? { middlewareMode: true, hmr: false, ws: false }
+    : {
+        middlewareMode: true,
+        hmr: { port: Number(process.env.HMR_PORT) || ((Number(PORT) || 3000) + 21678) }
+    };
+
 const isProduction = process.env.NODE_ENV === 'production';
 const distPath = path.join(__dirname, 'dist');
 const distExists = fs.existsSync(distPath);
@@ -59,17 +81,22 @@ let viteDevServer = null;
 if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');
     viteDevServer = await createViteServer({
-        server: { middlewareMode: true },
+        cacheDir: viteCacheDir,
+        server: viteServerConfig,
         appType: 'spa'
     });
     app.use(viteDevServer.middlewares);
 } else if (distExists) {
+    const assetsDirSegment = `${path.sep}assets${path.sep}`;
     app.use(express.static(distPath, {
-        maxAge: '1y',
-        immutable: true,
+        maxAge: '1d',
         setHeaders: (res, filePath) => {
             if (filePath.endsWith('index.html')) {
                 res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+            } else if (filePath.includes(assetsDirSegment)) {
+                res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+            } else {
+                res.setHeader('Cache-Control', 'public, max-age=86400');
             }
         }
     }));
@@ -81,13 +108,13 @@ if (!isProduction) {
     console.warn("[Server] Production mode requested but dist/ not found. Falling back to Vite dev middleware.");
     const { createServer: createViteServer } = await import('vite');
     viteDevServer = await createViteServer({
-        server: { middlewareMode: true },
+        cacheDir: viteCacheDir,
+        server: viteServerConfig,
         appType: 'spa'
     });
     app.use(viteDevServer.middlewares);
 }
 
-const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => {
     console.log(`Server running on port ${PORT}`);
 });

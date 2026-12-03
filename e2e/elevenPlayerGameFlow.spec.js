@@ -8,8 +8,8 @@ import {
     createMobilePlayerContext
 } from './helpers/gameTestHelper.js';
 
-test.describe('11-Player Hybrid (1 vs 1 and 1 vs 1 vs 1) Game Flow', () => {
-    test('plays 11-player game with hybrid 6 trios (1 vs 1 vs 1) and 2 duos (1 vs 1) across 8 battles per round', async ({ browser }) => {
+test.describe('11-Player Hybrid (4-Way and 3-Way) Game Flow', () => {
+    test('plays 11-player game with hybrid 4 quads (4-way) and 2 trios (3-way) across 6 battles per round', async ({ browser }) => {
         test.setTimeout(420000); // 7 minutes headroom for 11-player session under parallel workers
 
         // 1. Setup Host Display

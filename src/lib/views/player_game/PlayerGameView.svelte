@@ -1,5 +1,5 @@
 <script>
-    import { t, showBattleHistory, gamePhase, phaseTimer, currentRound, myPlayerQuestions, myBattlesToAnswer, currentVotingBattle, currentPlayerDetails, gameState, activeAllVotesInNotice, musicMuted, toggleMusicMuted } from '../../../stores.js';
+    import { t, showBattleHistory, gamePhase, phaseTimer, currentRound, myPlayerQuestions, myBattlesToAnswer, currentVotingBattle, currentPlayerDetails, gameState, activeTimeBoostNotice, activeAllVotesInNotice, musicMuted, toggleMusicMuted } from '../../../stores.js';
     import { tweened } from 'svelte/motion';
     import { cubicOut } from 'svelte/easing';
     import LoadingSpinner from '../../shared/LoadingSpinner.svelte';
@@ -12,11 +12,17 @@
     import PlayerBattleVotingView from './PlayerBattleVotingView.svelte';
     import PlayerBattleRevealView from './PlayerBattleRevealView.svelte';
     import PlayerResultsView from './PlayerResultsView.svelte';
-    import PlayerBattleHistoryView from './PlayerBattleHistoryView.svelte';
     import PixelAvatar from '../../shared/PixelAvatar.svelte';
     import ArcadeIcon from '../../shared/ArcadeIcon.svelte';
 
     let loadingMessage = '';
+    let LazyBattleHistoryView = null;
+
+    $: if ($showBattleHistory && $gamePhase === 'results' && !LazyBattleHistoryView) {
+        import('./PlayerBattleHistoryView.svelte').then((mod) => {
+            LazyBattleHistoryView = mod.default;
+        });
+    }
 
     const animatedScore = tweened($currentPlayerDetails?.score || 0, {
         duration: 400,
@@ -35,6 +41,15 @@
 </script>
 
 <div class="h-screen-safe max-h-screen-safe w-full flex flex-col justify-between overflow-hidden select-none font-sans box-border relative">
+    {#if $activeTimeBoostNotice}
+        <div class="fixed top-14 inset-x-0 flex justify-center z-50 pointer-events-none px-4">
+            <div class="cut-sm animate-bounce bg-amber-400 text-black px-3.5 py-1.5 font-display border-2 border-white flex items-center gap-1.5 text-xs sm:text-sm shadow-lg">
+                <ArcadeIcon name="clock" className="w-4 h-4" />
+                <span>{$t.timeBoostUsed.replace('{name}', $activeTimeBoostNotice.playerName)}</span>
+            </div>
+        </div>
+    {/if}
+
     {#if $activeAllVotesInNotice && $gamePhase === 'battle_voting'}
         <div class="fixed top-14 inset-x-0 flex justify-center z-50 pointer-events-none px-4">
             <div class="cut-sm animate-bounce bg-emerald-400 text-black px-4 py-1.5 font-display tracking-wider border-2 border-white flex items-center gap-1.5 text-xs sm:text-sm shadow-lg">
@@ -49,13 +64,13 @@
             <div class="w-full max-w-md md:max-w-4xl mx-auto flex items-center justify-between gap-3">
                 <div class="flex items-center gap-2.5 min-w-0">
                     <div class="w-9 h-9 sm:w-10 sm:h-10 flex-shrink-0">
-                        <PixelAvatar avatar={$currentPlayerDetails.avatar} />
+                        <PixelAvatar avatar={$currentPlayerDetails.avatar} decorative={true} />
                     </div>
                     <div class="min-w-0">
                         <div class="flex items-center gap-1.5">
                             <span class="font-display text-sm sm:text-base truncate block text-white">{$currentPlayerDetails.name}</span>
                             {#if $currentPlayerDetails.isHost}
-                                <span class="cut-sm px-1.5 py-0.5 bg-amber-400 text-black text-[9px] font-display">{$t.host || 'HOST'}</span>
+                                <span class="cut-sm px-1.5 py-0.5 bg-amber-400 text-black text-[9px] font-display uppercase">{$t.host || 'HOST'}</span>
                             {/if}
                         </div>
                     </div>
@@ -69,7 +84,7 @@
                             aria-label={$t.toggleMusic || 'Toggle music'}
                             aria-pressed={!$musicMuted}
                             title={$musicMuted ? ($t.musicOff || 'Music Off') : ($t.musicOn || 'Music On')}
-                            class="cut-sm p-1.5 border transition-colors flex items-center justify-center cursor-pointer {$musicMuted
+                            class="cut-sm min-w-[40px] min-h-[40px] p-2 border transition-colors flex items-center justify-center cursor-pointer {$musicMuted
                                 ? 'bg-[#0a0914] border-[#332e59] text-slate-400 hover:text-white'
                                 : 'bg-emerald-950/60 border-emerald-400/75 text-emerald-300 hover:text-emerald-200'}"
                         >
@@ -85,9 +100,20 @@
         </header>
     {/if}
 
+    {#if $gameState?.isPaused}
+        <div role="status" aria-live="polite" class="flex-shrink-0 bg-amber-950/90 border-b border-amber-400 text-amber-200 px-3 py-1.5 text-center font-display text-xs uppercase tracking-wider flex items-center justify-center gap-2">
+            <ArcadeIcon name="clock" className="w-3.5 h-3.5 flex-shrink-0" />
+            <span>{$t.gamePaused || 'PAUSED · WAITING FOR PLAYERS TO RECONNECT'}</span>
+        </div>
+    {/if}
+
     <main class="flex-1 min-h-0 w-full flex flex-col overflow-hidden relative">
         {#if $showBattleHistory && $gamePhase === 'results'}
-            <PlayerBattleHistoryView game={$gameState} player={$currentPlayerDetails} />
+            {#if LazyBattleHistoryView}
+                <svelte:component this={LazyBattleHistoryView} game={$gameState} player={$currentPlayerDetails} />
+            {:else}
+                <LoadingSpinner message={$t.pleaseWait} />
+            {/if}
         {:else if $gamePhase === 'generating_round' || $gamePhase === 'preparing_battles'}
             <LoadingSpinner message={loadingMessage} />
         {:else if $gamePhase === 'get_ready'}

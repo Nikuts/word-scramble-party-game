@@ -21,6 +21,11 @@ describe('Language-Specific Prompt Engine (English & Ukrainian)', () => {
 
         it('should load English roundData prompt without double-quoting sanitized theme or contradicting toaster ban', async () => {
             const sanitizedTheme = sanitizeThemeForPrompt('Space Pirates');
+            const battlePromptsSection = await getPrompt('roundDataBattle', {
+                theme: sanitizedTheme,
+                battlePromptToneInstruction: 'Funny and situational',
+                numBattlePrompts: '4'
+            }, 'en');
             const replacements = {
                 numPlayers: '4',
                 theme: sanitizedTheme,
@@ -29,8 +34,7 @@ describe('Language-Specific Prompt Engine (English & Ukrainian)', () => {
                 numQuestionSetsToGenerate: '6',
                 numQuestionsPerPlayer: '3',
                 playerQuestionToneInstruction: 'Standard party mode',
-                battlePromptToneInstruction: 'Funny and situational',
-                numBattlePrompts: '4',
+                battlePromptsSection,
                 minFallbackPhrases: '16',
                 maxFallbackPhrases: '22'
             };
@@ -43,6 +47,7 @@ describe('Language-Specific Prompt Engine (English & Ukrainian)', () => {
             expect(prompt).not.toContain('haunted toaster');
             expect(prompt).not.toContain('${theme}');
             expect(prompt).not.toContain('${numPlayers}');
+            expect(prompt).not.toContain('${battlePromptsSection}');
         });
 
         it('should load English finalRound prompt with genre diversity and no double-quoted theme', async () => {
@@ -112,16 +117,21 @@ describe('Language-Specific Prompt Engine (English & Ukrainian)', () => {
         });
 
         it('should load native Ukrainian roundData prompt with case-safe grammar rules and clean linguistic examples', async () => {
+            const sanitizedTheme = sanitizeThemeForPrompt('Невдалий Ресторан');
+            const battlePromptsSection = await getPrompt('roundDataBattle', {
+                theme: sanitizedTheme,
+                battlePromptToneInstruction: 'Смішні ситуації',
+                numBattlePrompts: '6'
+            }, 'ua');
             const replacements = {
                 numPlayers: '6',
-                theme: sanitizeThemeForPrompt('Невдалий Ресторан'),
+                theme: sanitizedTheme,
                 sillyMode: 'OFF',
                 is18PlusMode: 'OFF',
                 numQuestionSetsToGenerate: '8',
                 numQuestionsPerPlayer: '4',
                 playerQuestionToneInstruction: 'Звичайний режим',
-                battlePromptToneInstruction: 'Смішні ситуації',
-                numBattlePrompts: '6',
+                battlePromptsSection,
                 minFallbackPhrases: '16',
                 maxFallbackPhrases: '22'
             };
@@ -136,6 +146,7 @@ describe('Language-Specific Prompt Engine (English & Ukrainian)', () => {
             expect(prompt).not.toContain("комм'юнтний");
             expect(prompt).not.toContain('уникайте "шкільної" кальки');
             expect(prompt).not.toContain('${theme}');
+            expect(prompt).not.toContain('${battlePromptsSection}');
         });
 
         it('should load native Ukrainian finalRound prompt with genre diversity and 1-sentence premise rule', async () => {

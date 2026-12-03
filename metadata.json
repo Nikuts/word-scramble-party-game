@@ -1,6 +1,6 @@
 {
   "name": "Word Scramble Party Game",
-  "description": "A real-time, local multiplayer word game for 3 to 10 players. Features creative question-answering and scramble battles, culminating in a final dialogue battle. Supports English and Ukrainian.",
+  "description": "A real-time, local multiplayer word party game for 3 to 14 players. Features creative question-answering and word-scramble battles (1v1, 3-way, and 4-way brawls), culminating in a rotating Round 3 finale (Movie Pitch, Cursed Product Pitch, or Breaking News Broadcast). Supports English and Ukrainian.",
   "requestFramePermissions": [],
   "prompt": "",
   "majorCapabilities": [

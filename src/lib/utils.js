@@ -2,6 +2,9 @@
 import confetti from 'canvas-confetti';
 import { AVATAR_MAP, SOUNDS_ON_HOST_ONLY } from './config.js';
 import { musicManager } from './audio/musicManager.js';
+import { tokenizeText, formatAnswerText } from '../../shared/textUtils.js';
+
+export { tokenizeText, formatAnswerText };
 
 const SOUND_ASSETS = {
     'sfx_timer_tick': '/sounds/sfx_timer_tick.mp3',
@@ -233,16 +236,8 @@ export function triggerConfetti(options = {}) {
     }
 }
 
-export function tokenizeText(text) {
-    if (!text) return [];
-    const tokenizerRegex = /[\p{L}\p{N}'’`ʼ-]+|_{3,}|[.,!?;:()"-]/gu;
-    return text.match(tokenizerRegex) || [];
-}
-
 /**
- * Formats answer text with clean typographic spacing before punctuation marks.
- * @param {string} text The text to format.
- * @returns {string} The formatted text.
+ * Avatar emoji/key to static pixel-art image path mapping.
  */
 const AVATAR_FALLBACK_MAP = {
     '👽': 'alien', '🐶': 'dog', '🦆': 'duck', '⚒️': 'dwarf', '⚒': 'dwarf',
@@ -262,15 +257,6 @@ export function resolveAvatarSrc(avatar) {
     const raw = avatar ? String(avatar).replace(/[\uFE0E\uFE0F]/g, '') : 'frog';
     const imageName = AVATAR_MAP[avatar] || AVATAR_MAP[raw] || AVATAR_FALLBACK_MAP[avatar] || AVATAR_FALLBACK_MAP[raw] || 'frog';
     return `/images/${imageName}.webp`;
-}
-
-export function formatAnswerText(text) {
-    if (!text || typeof text !== 'string') return text || '';
-    return text
-        .replace(/\s+([.,!?:;…])/gu, '$1')
-        .replace(/(^|\s)(["'“‘(\[])\s+/gu, '$1$2')
-        .replace(/\s+(["'”’)\],.:;!?…])(\s|$|[.,!?:;…])/gu, '$1$2')
-        .trim();
 }
 
 let activeWakeLock = null;

@@ -1,6 +1,7 @@
 // game/validationSchemas.js
 import { z } from 'zod';
-import { AVATARS } from '../src/lib/config.js';
+import { AVATARS, MIN_ANSWER_WORDS } from '../shared/config.js';
+import { extractCleanWords } from '../shared/textUtils.js';
 
 const gameIdSchemaBase = z.string().length(4).regex(/^[A-Z0-9]+$/);
 const playerIdSchemaBase = z.string().min(1);
@@ -67,7 +68,10 @@ export const submitAnswerSchema = z.object({
     gameId: gameIdSchemaBase,
     playerId: playerIdSchemaBase.optional(),
     questionId: z.string().min(1),
-    answer: z.string().max(500)
+    answer: z.string().max(500).refine(
+        val => extractCleanWords(val).length >= MIN_ANSWER_WORDS,
+        { message: `Answer must contain at least ${MIN_ANSWER_WORDS} words.` }
+    )
 });
 
 const tileIdArraySchema = z.array(z.string().min(1).max(32)).max(200);

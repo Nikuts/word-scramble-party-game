@@ -20,6 +20,7 @@ export const flyingEmojis = writable([]);
 export const activeTimeBoostNotice = writable(null);
 export const activeAllVotesInNotice = writable(false);
 export const hasConfirmedAvatar = writable(false);
+export const orientationHintDismissed = writable(false);
 export const toasts = writable([]);
 
 let nextToastId = 1;
@@ -183,6 +184,7 @@ let partialAnswers = {}; // Client-side cache for partial answers
 let lifecycleListenersBound = false;
 let lastHiddenAt = 0;
 let lastResumeAttemptAt = 0;
+let isSessionSuperseded = false;
 const initialErrorState = { message: null, fatal: false, context: null };
 const TIMER_PHASES_FOR_TICK = ['question', 'battle_answering', 'battle_voting'];
 
@@ -268,7 +270,7 @@ function syncLanguageFromGameState(state) {
 }
 
 function attemptSilentResume(force = false) {
-    if (!socket || typeof window === 'undefined') return;
+    if (!socket || isSessionSuperseded || typeof window === 'undefined') return;
     const playerSession = readStoredSession('wordScrambleSession');
     const hostSession = readStoredSession('wordScrambleHostSession');
     const hasActiveSession = Boolean((playerSession?.playerId && playerSession?.playerToken && playerSession?.gameId) || hostSession?.gameId);
@@ -331,6 +333,10 @@ export function initializeSocket() {
     socket.on('connect', () => {
         console.log('Connected to server!');
         isReconnecting.set(false);
+        if (isSessionSuperseded) {
+            isLoading.set(false);
+            return;
+        }
         const playerSession = readStoredSession('wordScrambleSession');
         const hostSession = readStoredSession('wordScrambleHostSession');
 
@@ -362,6 +368,11 @@ export function initializeSocket() {
 
     socket.on('disconnect', (reason) => {
         console.log('Disconnected from server:', reason);
+        if (isSessionSuperseded) {
+            isLoading.set(false);
+            isReconnecting.set(false);
+            return;
+        }
         const playerSession = readStoredSession('wordScrambleSession');
         const hostSession = readStoredSession('wordScrambleHostSession');
         const inSession = Boolean(get(gameState) || playerSession?.gameId || hostSession?.gameId);
@@ -541,6 +552,28 @@ export function initializeSocket() {
         error.set({ ...initialErrorState });
     });
 
+    socket.on('session-replaced', () => {
+        console.log('Session superseded by another tab or connection.');
+        isSessionSuperseded = true;
+        flyingEmojis.set([]);
+        gameState.set(null);
+        currentPlayer.set(null);
+        hasConfirmedAvatar.set(false);
+        lastTickSecond = -1;
+        isLoading.set(false);
+        isReconnecting.set(false);
+        isHostDisplay.set(false);
+        showBattleHistory.set(false);
+        toasts.set([]);
+        stopMusic();
+        view.set('mainMenu');
+        error.set({
+            message: get(t).sessionReplaced || 'This session was opened in another tab or window.',
+            fatal: true,
+            context: null
+        });
+    });
+
     socket.on('reconnect-failed', () => {
         console.log('Reconnect failed by server.');
         const wasPlayerAttempt = !!readStoredSession('wordScrambleSession');
@@ -645,6 +678,7 @@ export function initializeSocket() {
 }
 
 export function reconnectSocket() {
+    isSessionSuperseded = false;
     const playerSession = readStoredSession('wordScrambleSession');
     const hostSession = readStoredSession('wordScrambleHostSession');
 
@@ -691,6 +725,9 @@ export function setLanguage(lang) {
 }
 
 export function sendMessage(event, payload) {
+    if (event === 'create-game' || event === 'join-game') {
+        isSessionSuperseded = false;
+    }
     let outgoingPayload = payload;
     if (payload && typeof payload === 'object' && 'loading' in payload) {
         if (payload.loading) {
@@ -713,8 +750,11 @@ export function sendMessage(event, payload) {
 }
 
 export function resetToMenu() {
-     removeStoredSession('wordScrambleSession');
-     removeStoredSession('wordScrambleHostSession');
+     if (!isSessionSuperseded) {
+         removeStoredSession('wordScrambleSession');
+         removeStoredSession('wordScrambleHostSession');
+     }
+     isSessionSuperseded = false;
      flyingEmojis.set([]);
      view.set('mainMenu');
      gameState.set(null);

@@ -1,22 +1,12 @@
 // src/lib/battleRecapCanvas.js
 import { TIMEOUT_ANSWER_PLACEHOLDER } from '../../shared/config.js';
 import { getFinaleModeMeta } from '../../shared/finalRoundModes.js';
+import { getWordAuthorHex } from '../../shared/textUtils.js';
 import { resolveAvatarSrc } from './utils.js';
 import { formatVotesLabel } from '../ui_text.js';
 
-const AUTHOR_COLORS = ['#67e8f9', '#f9a8d4', '#6ee7b7', '#fcd34d', '#d8b4fe'];
+export { getWordAuthorHex };
 const DEFAULT_TOKEN_COLOR = '#f1f5f9';
-
-/**
- * Maps author index to the same rainbow palette used in HostReveal.
- * @param {number} authorIndex
- * @returns {string}
- */
-export function getWordAuthorHex(authorIndex) {
-    return (authorIndex >= 0 && authorIndex < AUTHOR_COLORS.length)
-        ? AUTHOR_COLORS[authorIndex]
-        : '#cbd5e1';
-}
 
 function readThemeColors() {
     if (typeof document === 'undefined') {
@@ -127,20 +117,61 @@ function buildStyledLines(ctx, battle, competitorId, dict, maxWidth, font, theme
         let currentLine = [...prefixRuns];
         let currentWidth = currentLine.reduce((w, r) => w + ctx.measureText(r.text).width, 0);
 
+        const pushCharsWithSplit = (text, color) => {
+            let slice = '';
+            for (const ch of text) {
+                const candidate = slice + ch;
+                if (currentWidth + ctx.measureText(candidate).width > maxWidth) {
+                    if (slice) {
+                        currentLine.push({ text: slice, color });
+                        linesOut.push(currentLine);
+                        currentLine = [];
+                        currentWidth = 0;
+                        slice = ch;
+                    } else if (currentLine.length > 0) {
+                        linesOut.push(currentLine);
+                        currentLine = [];
+                        currentWidth = 0;
+                        slice = ch;
+                    } else {
+                        slice = candidate;
+                    }
+                } else {
+                    slice = candidate;
+                }
+            }
+            if (slice) {
+                currentLine.push({ text: slice, color });
+                currentWidth += ctx.measureText(slice).width;
+            }
+        };
+
         for (let i = 0; i < runs.length; i++) {
             const tok = runs[i];
             const needsSpace = currentLine.length > 0 && !/^[.,!?:;…]+$/.test(tok.text) && !currentLine[currentLine.length - 1].noSpaceAfter;
             const piece = (needsSpace ? ' ' : '') + tok.text;
             const pieceWidth = ctx.measureText(piece).width;
 
-            if (currentWidth + pieceWidth <= maxWidth || currentLine.length === 0) {
+            if (currentWidth + pieceWidth <= maxWidth) {
                 currentLine.push({ text: piece, color: tok.color });
                 currentWidth += pieceWidth;
-            } else {
+            } else if (ctx.measureText(tok.text).width > maxWidth) {
+                if (needsSpace && currentWidth + ctx.measureText(' ').width <= maxWidth) {
+                    currentLine.push({ text: ' ', color: tok.color });
+                    currentWidth += ctx.measureText(' ').width;
+                } else if (currentLine.length > 0) {
+                    linesOut.push(currentLine);
+                    currentLine = [];
+                    currentWidth = 0;
+                }
+                pushCharsWithSplit(tok.text, tok.color);
+            } else if (currentLine.length > 0) {
                 linesOut.push(currentLine);
-                const freshPiece = tok.text;
-                currentLine = [{ text: freshPiece, color: tok.color }];
-                currentWidth = ctx.measureText(freshPiece).width;
+                currentLine = [{ text: tok.text, color: tok.color }];
+                currentWidth = ctx.measureText(tok.text).width;
+            } else {
+                currentLine.push({ text: piece, color: tok.color });
+                currentWidth += pieceWidth;
             }
         }
         if (currentLine.length > 0) linesOut.push(currentLine);

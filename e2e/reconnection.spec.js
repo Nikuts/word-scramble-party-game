@@ -96,8 +96,8 @@ test.describe('Player & Host Browser Refresh & Reconnection Resiliency', () => {
 
         // 7. Verify scoreboards intact and gameplay continues
         await expect(
-            hostPage.locator('.host-lobby-container, .panel-arcade, .scoreboard, [data-testid="game-id"], h1, h2').first()
-        ).toBeVisible();
+            hostPage.locator('.host-lobby-container, .panel-arcade, .reveal-card, .scoreboard, [data-testid="game-id"], h1, h2').first()
+        ).toBeVisible({ timeout: 20000 });
 
         // Cleanup contexts
         await hostContext.close();

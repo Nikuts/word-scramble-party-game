@@ -84,7 +84,7 @@ A real-time, local multiplayer word game for 3 to 14 players. The game leverages
     - **Smart Reconnection:** Disconnected players have a **5-minute window** to rejoin a game in progress. Their score, state, and any partially completed answers are fully restored. If all players disconnect, the server timer automatically pauses and resumes when the first player returns.
     - **Host Display Reconnection:** If the Host Display's browser is refreshed, it will automatically and seamlessly reconnect to the game in progress. This works even if the lobby is empty, making host setup much more robust and preventing the host from getting stuck.
     - **Automatic Host Migration:** If the designated Host player disconnects, control is automatically passed to the next available connected player after a short grace period (~90 seconds), ensuring the game never gets stuck.
-    - **Clean Lobby & Fresh Content on Restart:** When "Play Again" is selected, any players who were disconnected are automatically removed from the lobby, `gameInstanceId` is incremented so question/battle IDs never collide with previous-game drafts, and used themes, questions, and battle prompts are preserved so players never receive repeated prompts across consecutive games.
+    - **Clean Lobby & Fresh Content on Restart:** When "Play Again" is selected, disconnected players are automatically removed from the lobby, game modes (`sillyMode`, `is18PlusMode`, `slowpokeMode`) stay preserved, `gameInstanceId` is incremented so question/battle IDs never collide with previous-game drafts, and bounded history lists prevent repeated themes, questions, or battle prompts across consecutive games.
     - **Fair Tie-Handling:** If a battle vote results in a tie, points are split evenly (`Math.floor`). This also applies if one or both competitors fail to submit an answer in time; the voting screen is skipped and points are awarded fairly. The final results screen also awards winner status and superlative accolades to all players who tie.
 - **Smart Word Bank Balance Guard & Guaranteed Punctuation:** Automatically inspects assigned word banks in 1-on-1, 3-way, and 4-way battles and guarantees a minimum baseline of essential grammatical connectors (`and`, `but`, `because`, `with` / `і`, `але`, `бо`, `щоб`) and linkage words, while appending a dedicated **Guaranteed Punctuation Palette** (`.`, `,`, `!`, `?`, `:`, `-`) as standalone tiles at the end of each bank.
 - **Instant Question Re-Roll:** Players can swap out one difficult question per round with a single tap. Spare questions are pre-generated up-front in the background, enabling $<10\text{ms}$ instantaneous swaps without network spinners.
@@ -274,8 +274,9 @@ To add tactical depth and party chaos, players have access to **powerups** and *
     This command starts the unified Node.js + Express + Socket.IO server with Vite dev middleware on a single port (`PORT`, default `3000`), serving both the Svelte UI and WebSocket endpoints without proxy mismatch errors.
 
 6.  **Connect and Play:**
-    - **Cloud / AI Studio Public Link:** When running in AI Studio or deployed to Cloud Run, share your app's public URL (or use the built-in **"📋 Copy Game Link"** button / QR code on the Host screen). Players on any network or mobile phone can join instantly.
+    - **Cloud / AI Studio Public Link:** When running in AI Studio or deployed to Cloud Run, share your app's public URL (or let players scan the QR code on the Host screen). Players on any network or mobile phone can join instantly.
     - **Local Network Play:** When running locally on your laptop, the Host screen displays your LAN IP (e.g., `http://192.168.1.10:3000`). Devices on the same Wi-Fi can scan the QR code or enter the 4-character alphanumeric Room ID.
+    - **Production Preview (`npm run preview`):** Build with `npm run build` and run `npm run preview` to test the production Express + Socket.IO build (`NODE_ENV=production`) locally.
 
 ---
 
@@ -295,13 +296,15 @@ This application is fully compatible with Google AI Studio's built-in hosting an
   - **Component-Based Architecture:** Both `PlayerGameView` (`src/lib/views/player_game/`) and `HostGameView` (`src/lib/views/host_game/`) are clean phase routers that render dedicated child components (`HostGetReady`, `HostArena`, `HostVoting`, `HostReveal`, `HostPodium`, `PlayerQuestionView`, `PlayerBattleAnsweringView`, etc.), keeping components modular and maintainable.
   - **Centralized State Management:** A central Svelte store (`src/stores.js`) manages the `gameState`, avatar confirmation state, and socket connection on the client-side.
 
-### Modular Server Handler Architecture
-- **Domain-Specific Modules (`game/handlers/`):** The Socket.IO communication layer is split into specialized sub-modules:
+### Modular Server & Shared Architecture
+- **Shared Core (`shared/`):** Shared constants, scoring tables, and timers (`shared/config.js`), finale mode definitions (`shared/finalRoundModes.js`), and canonical text tokenization/formatting/author-palette helpers (`shared/textUtils.js`) used by both Node backend services and the Svelte frontend.
+- **Domain-Specific Socket Handlers (`game/handlers/`):** The Socket.IO communication layer is split into specialized sub-modules:
   - `validation.js`: Higher-order schema validation wrapper capturing socket and IO server contexts safely.
-  - `lobbyHandlers.js`: Game creation, joining, configuration (themes, 18+ mode, silly mode, slowpoke mode), and lobby emoji reactions.
-  - `connectionHandlers.js`: Disconnection recovery, session reconnection, host reassignment timers, and room lifecycle teardowns.
+  - `lobbyHandlers.js`: Game creation, joining, configuration (themes, 18+ mode, silly mode, slowpoke mode), lobby inactivity timeouts, and lobby emoji reactions.
+  - `connectionHandlers.js`: Disconnection recovery, stale-socket eviction, session reconnection, host reassignment timers, and room lifecycle teardowns.
   - `gameplayHandlers.js`: Idempotent question answers, incremental draft synchronizations, tile-ID battle response submissions, and live voting by `optionId`.
   - `game/handlers.js`: Clean single registration hub connecting event listeners to validated domain handlers.
+- **Modular Game Services (`game/services/`):** Split cleanly by concern across `gameService.js`, `roundService.js`, `timerService.js`, `battleService.js`, `pairingService.js`, `scoringService.js`, `wordBankEngine.js`, and `wordBankWorkerPool.js`.
 
 ### Audio & Sound Architecture
 - **Web Audio API SoundEngine (`src/lib/utils.js`):** Audio playback is powered by a Web Audio API `AudioContext` and in-memory pre-decoded `AudioBuffer` pool.
@@ -310,19 +313,19 @@ This application is fully compatible with Google AI Studio's built-in hosting an
   - **Auto Audio Pre-Warming:** Gesture-activated audio unlocking (`unlockAudio()`) primes audio buffers on the first tap/click across mobile browsers (Safari iOS and Chrome Mobile).
   - **Graceful DOM Fallback:** Transparently falls back to HTML5 `<audio>` elements if Web Audio API is unsupported.
 
-### Full-Stack Performance & Reliability
-- **HTTP Compression & Immutable Caching (`server.js`):**
-  - Gzip/Deflate compression enabled for all static assets and HTTP endpoints.
-  - Content-hashed static JS/CSS chunks (`dist/assets/`) are cached with `Cache-Control: max-age=31536000, immutable`, while `index.html` uses `no-cache, must-revalidate` for instant zero-downtime client updates.
+### Full-Stack Performance, Security & Reliability
+- **HTTP Compression, Security Headers & Scoped Caching (`server.js`):**
+  - Gzip/Deflate compression enabled for all static assets and HTTP endpoints, plus baseline security headers (`X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, `X-Frame-Options: SAMEORIGIN`) and configurable Socket.IO `CORS_ORIGIN`.
+  - Content-hashed JS/CSS chunks (`dist/assets/`) are cached with `Cache-Control: public, max-age=31536000, immutable`, `index.html` uses `no-cache, no-store, must-revalidate`, and images/audio (`/images/*`, `/sounds/*`) use `public, max-age=86400`.
 - **WebSocket Transport Optimization:** Direct WebSocket connections (`transports: ['websocket', 'polling']`) eliminate initial long-polling handshake overhead, while `perMessageDeflate: false` removes CPU compression overhead on high-frequency small packets (e.g. 20-byte `timer-tick` broadcasts and reaction bursts).
 - **GPU, Page Visibility & Battery Throttling:**
   - **Background Tab Freezing (`src/App.svelte` / `src/app.css`):** Listens to `visibilitychange` (`data-app-hidden="true"`) to automatically pause 60 FPS 3D canvas grid animations and CSS keyframes when the phone is locked or browser tab is hidden.
   - **Emoji Sprite Pool:** Floating reactions are capped at 20 concurrent elements on screen to prevent DOM bloat during party reaction bursts.
   - **Sync Image Decoding & Screen Wake Lock:** Character avatars in `PixelAvatar.svelte` use `loading="eager"` and `decoding="sync"` with explicit dimensions (`64x64`) to prevent layout jank or blank first-frame flashes, while `App.svelte` acquires `navigator.wakeLock` during active Host Display and Player Game views so devices stay awake during matches.
-- **Persistent AI Connection Pooling (`geminiService.js`):** Persistent HTTP Keep-Alive sockets eliminate TCP/TLS handshake latency (~100–250ms saved per prompt) across background round pre-fetches.
-- **Automated Memory Lifecycle & Garbage Collection (`game/manager.js`):** Periodic 30-minute background sweep automatically prunes abandoned rooms older than 2 hours with no active socket connections, releasing memory and timers.
-- **High-Performance Word Bank Engine (`wordBankEngine.js`):** Sub-millisecond in-process generation (<2ms) backed by a persistent, reusable `Worker` thread pool (`wordBankWorker.js`) that avoids cold V8 isolate startup.
-- **Dynamic Code-Splitting & Reactivity:** Pure HTML5 `<canvas>` battle recap exporter (`battleRecapCanvas.js`), Rollup manual vendor chunking (shrinking initial client JS), shared voting/reveal `broadcastGameState` projections, and 200ms debounced Phase 1 draft syncs with immediate final-2s sending, unmount flush, and a 500ms server-side grace window during `preparing_battles`.
+- **AI Resilience & Response Repair (`geminiService.js`):** Retries transient HTTP (`503`, `429`, `500`) and transient socket/network errors with jittered backoff, strips trailing non-JSON prose safely, and tops up short AI batches from curated fallbacks so rounds never stall.
+- **Automated Memory Lifecycle & Garbage Collection (`game/manager.js`):** Periodic 30-minute background sweep prunes disconnected rooms older than 2 hours and forgotten idle `'lobby'`/`'results'` rooms older than 4 hours, releasing memory and timers.
+- **High-Performance Word Bank Engine (`wordBankEngine.js` & `wordBankWorkerPool.js`):** Sub-millisecond in-process generation (<2ms) backed by a reusable `Worker` thread pool and automatic emergency fallback word-bank recovery on worker failure.
+- **Dynamic Code-Splitting & Debounced Draft Sync:** Lazy-loads `HostDisplay`, `PlayerGame`, `PlayerBattleHistoryView`, `MusicSynthesizer`, and HTML5 `<canvas>` recap export (`battleRecapCanvas.js`), excludes dev-only harness/sound-test bundles from production builds, and debounces both Phase 1 text drafts (200ms) and Phase 2 compact `tileIds` drafts (180ms) with immediate final-2s sending and unmount flushing.
 - **Lightweight Timer Tick Broadcasting:** Server phase timers broadcast lightweight countdown ticks (`timer-tick`) across the 1-second interval, avoiding deep game state serialization on non-state-changing seconds.
 - **CSS Paint & Layout Containment:** CSS `contain: layout style;` is applied to active answer dropzones, word bank grids, and arcade panels, isolating browser style calculations and layout reflows.
 
@@ -343,7 +346,7 @@ This application is fully compatible with Google AI Studio's built-in hosting an
 - **Multi-Model Fallback Chain:** To protect against temporary API traffic spikes or regional 503 "High Demand" errors, requests automatically cascade across a resilient model fallback chain (`gemini-3.8-flash` → `gemini-3.5-flash-lite` → `gemini-3.1-flash-lite`), cooling down quota-exhausted models cleanly so subsequent requests skip straight to healthy models.
 - **Exponential Backoff & Jitter:** Transient errors (503 Service Unavailable, 429 Resource Exhausted, 500) trigger intelligent backoff retries before switching candidate models.
 - **Language-Dedicated Prompt Architecture (`prompts/en/` & `prompts/ua/`):**
-  - Dedicated prompt files per language (`themes.txt`, `roundData.txt`, `finalRound.txt`, `finalRoundProduct.txt`, and `finalRoundNews.txt` in both `prompts/en/` and `prompts/ua/`, with backward-compatible `uk` alias support) eliminate cross-language instruction bleed, reinforce natural anti-surzhyk phrasing and original theme generation, and prime the AI with native cultural and comedic archetypes.
+  - Dedicated modular prompt files per language (`themes.txt`, `roundData.txt`, `roundDataBattle.txt`, `finalRound.txt`, `finalRoundProduct.txt`, and `finalRoundNews.txt` in both `prompts/en/` and `prompts/ua/`, with backward-compatible `uk` alias support) eliminate cross-language instruction bleed, compose battle prompt sections cleanly (`${battlePromptsSection}`), reinforce natural anti-surzhyk phrasing and original theme generation, and prime the AI with native cultural and comedic archetypes.
   - **Ukrainian Grammar & Case Safeguards:** Strictly enforces open situational colon-terminated prompt setups (`Слоган на білборді:`, `Попереджувальний напис на дверях:`, `1-зірковий відгук відвідувача:`) and bans case-governing prepositions (`для ____`, `проти ____`, `через ____`), eliminating grammatical mismatches when players assemble scrambled word tiles.
   - **Expanded Universal Connectors (`ESSENTIAL_CONNECTORS`):** Generates guaranteed case-independent "linguistic glue" for Ukrainian (`і`, `та`, `але`, `бо`, `щоб`, `не`, `як`, `що`, `вже`, `ще`, `все`, `коли`, `хто`, `дуже`, `завжди`, `ніколи`, `просто`, `раптом`, `навіть`, `це`, `було`, `треба`, `можна`, `ось`, `тільки`, `наче`, `ніби`, `тому`, `зате`) and English (`and`, `but`, `because`, `with`, `just`, `even`, `if`, etc.).
   - **Typographic Apostrophe Tokenization:** Full regex tokenization support for ASCII `'`, Unicode curly `’`, and official Ukrainian typographic modifier apostrophe `ʼ` (U+02BC, e.g. `мʼясо`, `звʼязок`, `імʼя`).
@@ -385,6 +388,9 @@ The word bank engine uses a **4-Tier Slot-Balanced Algorithm** that guarantees e
 
 ## ⚙️ Configuration (`shared/config.js` & `src/lib/config.js`)
 
+- **`shared/config.js`** is the canonical shared module imported directly by Node backend services and re-exported with UI helpers by `src/lib/config.js`.
+- **Optional Environment Variables (`.env` / `.env.example`):** `PORT` (default `3000`), `CORS_ORIGIN`, `DISABLE_GEMINI_AI`, `MAX_CONCURRENT_GAMES`, `MAX_MEMORY_THRESHOLD_MB`, and `PLAYWRIGHT_PORT` (default `3001` for E2E isolation).
+
 - **`MIN_PLAYERS`, `MAX_PLAYERS`**: Player count limits (3 to 14 players).
 - **`POINTS_PER_ROUND`, `VICTORY_BONUS_PER_ROUND`, `CLEAN_SWEEP_BONUS_PER_ROUND`, `FLAT_ROYALTY_PER_ROUND`, `RAINBOW_BONUS_PER_ROUND`**: Configurable scaled scoring matrix per round.
 - **`WORD_BANK_SIZES`**: Defines tiered minimum (`25 / 40 / 50` distinct words) and soft-target maximum (`50 / 65 / 80`) word bank sizes across the three rounds.
@@ -397,8 +403,8 @@ The word bank engine uses a **4-Tier Slot-Balanced Algorithm** that guarantees e
 
 ## 🧪 UI Component Dev Harness & Testing
 
-### 🎨 Instant UI Dev Harness (`?debug=1`)
-For rapid front-end iteration with Vite Hot Module Replacement (HMR) without needing a full multi-player game setup:
+### 🎨 Instant UI Dev Harness (`?debug=1`, Dev-Only)
+Strictly enabled only during development (`import.meta.env.DEV`) and excluded from production builds (`npm run build`), allowing rapid front-end iteration with Vite HMR without needing a full multi-player game setup:
 - **Direct Harness URL:** `http://localhost:3000/?debug=1`
 - **Direct Screen Previews:**
   - `http://localhost:3000/?debug=player_battle_single` (Single-line word scramble battle)
@@ -452,6 +458,7 @@ Fast backend tests verifying game algorithms, scheduling, validation schemas, an
 20. **Time Boost & Lobby Enhancements (`test/timeBoostAndLobbyEnhancements.test.js`):** +30s Time Boost clamping rules, one-time usage per game, and lobby configuration toggles.
 21. **UI Localization & Plurals (`test/uiTextAndPlurals.test.js`):** EN/UK dictionary completeness, Cyrillic typography checks, and Slavic singular/paucal/genitive pluralization rules.
 22. **Background Music & Audio Engine (`test/musicAudio.test.js`):** Normalized 15-track Kevin MacLeod asset presence, server phase mapping, multi-stage zero-repeat track selection, voiceover ducking timers, mute/volume clamping, and legacy procedural synth frequency integrity.
+23. **Audit Regression & Resilience (`test/auditPhase1Fixes.test.js`, `test/geminiServiceRuntime.test.js`):** Stale socket eviction, Play Again mode preservation & bounded history, paused-timer preservation, short AI batch top-ups, and emergency word-bank recovery.
 
 ---
 

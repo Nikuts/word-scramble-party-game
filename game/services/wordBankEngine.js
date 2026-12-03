@@ -1,7 +1,10 @@
 // game/services/wordBankEngine.js
 import { FALLBACK_WORDS } from '../fallback/index.js';
-import { WORD_BANK_SIZES } from '../../src/lib/config.js';
-import { shuffleArray, tokenizeText, getChunksFromText } from '../helpers.js';
+import { WORD_BANK_SIZES } from '../../shared/config.js';
+import { cleanWordToken, extractCleanWords, tokenizeText } from '../../shared/textUtils.js';
+import { shuffleArray, getChunksFromText } from '../helpers.js';
+
+export { cleanWordToken, extractCleanWords };
 
 export const ESSENTIAL_CONNECTORS = {
     en: ['and', 'but', 'because', 'with', 'never', 'always', 'secretly', 'very', 'without', 'our', 'their', 'is', 'was', 'only', 'or', 'so', 'just', 'even', 'suddenly', 'if', 'this'],
@@ -43,31 +46,6 @@ export const MIN_CONNECTOR_COUNT = 4;
 
 /** Guaranteed punctuation set provided at the end of each word bank (excluded from vocabulary limits & royalties). */
 export const GUARANTEED_PUNCTUATION = ['.', ',', '!', '?', ':', '-'];
-
-/**
- * Strips leading/trailing punctuation and validates that a token is a clean word.
- */
-export function cleanWordToken(rawToken) {
-    if (!rawToken || typeof rawToken !== 'string') return '';
-    const cleaned = rawToken.replace(/^[.,!?;:—–"()\[\]{}-]+|[.,!?;:—–"()\[\]{}-]+$/gu, '').trim();
-    if (cleaned && /^[\p{L}\p{N}'’`ʼ-]+$/u.test(cleaned)) {
-        return cleaned;
-    }
-    return '';
-}
-
-/**
- * Extracts an array of clean words from a text string.
- */
-export function extractCleanWords(text) {
-    if (!text || typeof text !== 'string') return [];
-    const words = [];
-    tokenizeText(text).forEach(tok => {
-        const cleaned = cleanWordToken(tok);
-        if (cleaned) words.push(cleaned);
-    });
-    return words;
-}
 
 /**
  * Checks whether a word is a stopword or essential connector in the given language.
@@ -584,14 +562,19 @@ export function generateWordBanksDirectly({
         }
     };
 
-    if (preGeneratedFallbackWords && preGeneratedFallbackWords.length > 0) {
-        distributePhrasePoolWithoutReplacement(preGeneratedFallbackWords, 3, true);
-        distributePhrasePoolWithoutReplacement(preGeneratedFallbackWords, 3, false);
-    }
-
     const staticPhrases = (FALLBACK_WORDS[langKey] || FALLBACK_WORDS.en).map(arr =>
         Array.isArray(arr) ? arr.join(' ') : String(arr)
     );
+    const staticPhraseSet = new Set(staticPhrases.map(p => p.trim().toLowerCase()));
+    const aiOnlyFallbackWords = (preGeneratedFallbackWords || []).filter(
+        phrase => phrase && !staticPhraseSet.has(String(phrase).trim().toLowerCase())
+    );
+
+    if (aiOnlyFallbackWords.length > 0) {
+        distributePhrasePoolWithoutReplacement(aiOnlyFallbackWords, 3, true);
+        distributePhrasePoolWithoutReplacement(aiOnlyFallbackWords, 3, false);
+    }
+
     distributePhrasePoolWithoutReplacement(staticPhrases, 4, true);
     distributePhrasePoolWithoutReplacement(staticPhrases, 4, false);
 
@@ -600,7 +583,7 @@ export function generateWordBanksDirectly({
     slots.forEach(slot => {
         if (slot.distinctWords.size >= softTarget) return;
         const combinedPool = shuffleArray([
-            ...(preGeneratedFallbackWords || []),
+            ...aiOnlyFallbackWords,
             ...staticPhrases,
             ...connectorList
         ]);

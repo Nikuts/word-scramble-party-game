@@ -55,7 +55,7 @@ test.describe('In-Game Live Emoji Reactions E2E', () => {
 
         await expect(p1Page.locator('textarea')).toBeVisible({ timeout: 20000 });
         for (const p of players) {
-            await submitAllRoundQuestions(p.page, 3);
+            await submitAllRoundQuestions(p.page, p.name);
         }
 
         // 6. Submit Battles
@@ -122,7 +122,7 @@ test.describe('In-Game Live Emoji Reactions E2E', () => {
         // 2. Setup Mobile Player
         const playerContext = await createMobilePlayerContext(browser);
         const playerPage = await playerContext.newPage();
-        await joinPlayerSession(playerPage, { gameId, playerName: 'TVReactor', avatar: '🚀' });
+        await joinPlayerSession(playerPage, { gameId, playerName: 'TVReactor', avatar: '👽' });
 
         // 3. Send avatar reaction from player lobby
         const reactionBtn = playerPage.locator('[data-testid="send-reaction-btn"]').first();

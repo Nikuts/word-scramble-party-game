@@ -215,13 +215,16 @@
       color: #ffffff;
       box-shadow:
         inset 0 -3px 0 rgba(0, 0, 0, 0.45),
-        0 0 16px rgba(var(--color-primary-rgb), 0.35);
-      box-shadow:
-        inset 0 -3px 0 rgba(0, 0, 0, 0.45),
-        inset 0 0 18px color-mix(in srgb, var(--btn-color, var(--color-accent)) 28%, transparent),
-        0 0 16px color-mix(in srgb, var(--btn-color, var(--color-accent)) 42%, transparent);
+        inset 0 0 18px color-mix(in srgb, var(--btn-color, var(--color-accent)) 28%, transparent);
       transform: translateY(-1px);
     }
+  }
+  .btn-arcade:focus-visible {
+    outline: none;
+    border-color: #ffffff;
+    box-shadow:
+      inset 0 0 0 2px var(--btn-color, var(--color-primary)),
+      inset 0 0 18px color-mix(in srgb, var(--btn-color, var(--color-primary)) 45%, transparent);
   }
   .btn-arcade:active:not(:disabled) {
     transform: translateY(1px) scale(0.985);
@@ -286,6 +289,12 @@
       background-color: rgba(var(--color-primary-rgb), 0.16);
       color: #ffffff;
     }
+  }
+  .keycap-bank:focus-visible {
+    outline: none;
+    border-color: #ffffff;
+    background-color: rgba(var(--color-primary-rgb), 0.28);
+    box-shadow: inset 0 0 0 2px var(--color-primary);
   }
 
   .keycap-answer {
@@ -359,6 +368,11 @@
 }
 .avatar-option:hover:not(:disabled) {
   border-color: var(--color-primary);
+}
+.avatar-option:focus-visible {
+  outline: none;
+  border-color: #ffffff;
+  box-shadow: inset 0 0 0 2px var(--color-primary), inset 0 0 14px rgba(var(--color-primary-rgb), 0.35);
 }
 .avatar-option.selected {
   background-color: rgba(var(--color-primary-rgb), 0.28);
