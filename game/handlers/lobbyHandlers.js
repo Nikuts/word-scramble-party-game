@@ -165,6 +165,12 @@ export async function handleCreateGame(io, socket, { language, tvMode = false, m
         preGeneratedFallbackWords: [],
         playerAnswers: {},
         preGeneratedThemes: { en: [], uk: [] },
+        finalePoster: null,
+        matchRoast: null,
+        finaleTtsAudio: null,
+        finaleBonusPromise: null,
+        finaleBonusStartedForInstance: null,
+        finaleSpotlightDuration: null,
     };
     manager.addGame(gameId, game);
     socket.join(gameId);

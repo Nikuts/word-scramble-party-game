@@ -343,6 +343,7 @@ export function mapPhaseToMusicStage(phase) {
         case 'battle_reveal':
         case 'voting':
             return 'voting';
+        case 'finale_spotlight':
         case 'results':
         case 'podium':
             return 'podium';

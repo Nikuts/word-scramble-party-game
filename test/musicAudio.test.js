@@ -118,6 +118,7 @@ describe('Background Music & Audio Engine Systems', () => {
             expect(mapPhaseToMusicStage('battle_voting')).toBe('voting');
             expect(mapPhaseToMusicStage('battle_result_reveal')).toBe('voting');
             expect(mapPhaseToMusicStage('battle_reveal')).toBe('voting');
+            expect(mapPhaseToMusicStage('finale_spotlight')).toBe('podium');
             expect(mapPhaseToMusicStage('results')).toBe('podium');
             expect(mapPhaseToMusicStage('unknown_phase')).toBe('lobby');
         });

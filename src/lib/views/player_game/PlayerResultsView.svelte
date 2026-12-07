@@ -1,13 +1,76 @@
 <!-- src/lib/views/player_game/PlayerResultsView.svelte -->
 <script>
-    import { t, language, showBattleHistory, sendMessage, resetToMenu } from '../../../stores.js';
+    import { onMount, afterUpdate } from 'svelte';
+    import { t, language, showBattleHistory, sendMessage, resetToMenu, showToast } from '../../../stores.js';
     import { ACCOLADE_ORDER, ACCOLADE_ICONS, formatAccoladeStat, stripLeadingEmoji } from '../../accolades.js';
     import PixelAvatar from '../../shared/PixelAvatar.svelte';
     import ArcadeIcon from '../../shared/ArcadeIcon.svelte';
     import SvgReactionButtons from '../../shared/SvgReactionButtons.svelte';
+    import FinalePosterCard from '../../shared/FinalePosterCard.svelte';
 
     export let game;
     export let player;
+
+    let showPosterModal = false;
+    let savingPoster = false;
+    let posterDialogEl;
+    let posterDialogMounted = false;
+
+    function syncPosterDialog() {
+        if (!posterDialogMounted || !posterDialogEl) return;
+        const supportsModal = typeof posterDialogEl.showModal === 'function';
+        if (showPosterModal) {
+            if (supportsModal && !posterDialogEl.open) {
+                posterDialogEl.showModal();
+            } else if (!supportsModal && !posterDialogEl.hasAttribute('open')) {
+                posterDialogEl.setAttribute('open', '');
+            }
+        } else {
+            if (supportsModal && posterDialogEl.open) {
+                posterDialogEl.close();
+            } else if (!supportsModal && posterDialogEl.hasAttribute('open')) {
+                posterDialogEl.removeAttribute('open');
+            }
+        }
+    }
+
+    onMount(() => {
+        posterDialogMounted = true;
+        syncPosterDialog();
+
+        if (!posterDialogEl || ('closedBy' in HTMLDialogElement.prototype)) return;
+        const onBackdropClick = (e) => {
+            if (e.target === posterDialogEl) showPosterModal = false;
+        };
+        posterDialogEl.addEventListener('click', onBackdropClick);
+        return () => {
+            posterDialogEl?.removeEventListener('click', onBackdropClick);
+        };
+    });
+
+    afterUpdate(syncPosterDialog);
+
+    async function handleSavePosterPng() {
+        if (savingPoster || !game?.finalePoster) return;
+        savingPoster = true;
+        try {
+            const { exportFinalePosterPng } = await import('../../battleRecapCanvas.js');
+            const outcome = await exportFinalePosterPng({
+                poster: game.finalePoster,
+                gameId: game.id || '',
+                dict: $t,
+                lang: $language
+            });
+            if (outcome === 'downloaded') {
+                showToast($t.posterSaved || 'Poster PNG ready!', { variant: 'success', duration: 2500 });
+            }
+        } catch (e) {
+            console.error('Failed to save finale poster:', e);
+            showToast($t.saveError || 'Sorry, could not save the image.', { variant: 'danger' });
+        } finally {
+            savingPoster = false;
+        }
+    }
 
     $: sortedPlayers = game?.players ? [...game.players].sort((a, b) => (b.score ?? 0) - (a.score ?? 0)) : [];
     $: myRank = player ? sortedPlayers.filter(p => (p.score ?? 0) > (player.score ?? 0)).length + 1 : 4;
@@ -72,9 +135,10 @@
 
 <div class="w-full h-full flex flex-col justify-between p-3 pb-[max(8px,env(safe-area-inset-bottom))] max-w-md md:max-w-3xl mx-auto select-none font-sans overflow-hidden box-border">
     
-    <!-- Scrollable Results Content -->
+    <!-- Scrollable Results Content & Match Actions -->
     <div class="flex-1 min-h-0 overflow-y-auto flex flex-col pr-0.5 mb-2">
-        <div class="my-auto flex flex-col justify-start gap-3 bg-[#131126] border-2 {currentRankStyle.border} cut-md p-3.5 sm:p-5">
+        <div class="my-auto flex flex-col gap-3 pb-1">
+            <div class="flex flex-col justify-start gap-3 bg-[#131126] border-2 {currentRankStyle.border} cut-md p-3.5 sm:p-5">
             
             <!-- Top Hero Rank & Avatar -->
             <div class="text-center flex flex-col items-center justify-start flex-shrink-0">
@@ -110,6 +174,18 @@
                     </div>
                 </div>
             </div>
+
+            <!-- Personal AI MC Note (shown only when available, full unclipped 1-liner) -->
+            {#if game?.personalRoast}
+                <div class="pt-2 border-t border-[#332e59] flex-shrink-0">
+                    <div class="cut-sm p-2.5 bg-[#0a0914] border border-fuchsia-500/65 text-left">
+                        <div class="text-[10px] font-display uppercase tracking-wider text-fuchsia-300 mb-0.5">
+                            🎤 {$t.aiMcPersonalNote || 'AI MC NOTE FOR YOU'}
+                        </div>
+                        <p class="text-xs sm:text-sm text-slate-100 font-semibold leading-snug m-0">{game.personalRoast}</p>
+                    </div>
+                </div>
+            {/if}
 
             <!-- Personal Superlatives -->
             <div class="pt-2.5 border-t border-[#332e59] flex-shrink-0">
@@ -172,74 +248,145 @@
                     </div>
                 </div>
             {/if}
+            </div>
+
+            <!-- Action Buttons (Scrollable below results card; only Live Reactions remain sticky) -->
+            <div class="space-y-2 pt-1 flex-shrink-0">
+                {#if game?.finalePoster && game?.battleHistory && game.battleHistory.length > 0}
+                    <div class="grid grid-cols-2 gap-2">
+                        <button
+                            type="button"
+                            on:click={() => { showPosterModal = true; }}
+                            data-testid="open-finale-poster-btn"
+                            class="btn-arcade py-2.5 px-2.5 text-xs sm:text-sm"
+                            style="--btn-color: var(--color-secondary);"
+                        >
+                            <ArcadeIcon name="sparkles" className="w-4 h-4 flex-shrink-0" />
+                            <span class="truncate">{$t.finalePosterBtn || 'FINALE POSTER'}</span>
+                        </button>
+                        <button
+                            type="button"
+                            on:click={() => showBattleHistory.set(true)}
+                            class="btn-arcade py-2.5 px-2.5 text-xs sm:text-sm"
+                            style="--btn-color: var(--color-primary);"
+                        >
+                            <ArcadeIcon name="history" className="w-4 h-4 flex-shrink-0" />
+                            <span class="truncate">{$t.battleHistory || 'HISTORY'}</span>
+                        </button>
+                    </div>
+                {:else if game?.finalePoster}
+                    <button
+                        type="button"
+                        on:click={() => { showPosterModal = true; }}
+                        data-testid="open-finale-poster-btn"
+                        class="btn-arcade w-full py-2.5 px-4 text-xs sm:text-sm"
+                        style="--btn-color: var(--color-secondary);"
+                    >
+                        <ArcadeIcon name="sparkles" className="w-4 h-4" />
+                        <span>{$t.finalePosterBtn || 'FINALE POSTER'}</span>
+                    </button>
+                {:else if game?.battleHistory && game.battleHistory.length > 0}
+                    <button
+                        type="button"
+                        on:click={() => showBattleHistory.set(true)}
+                        class="btn-arcade w-full py-2.5 px-4 text-xs sm:text-sm"
+                        style="--btn-color: var(--color-primary);"
+                    >
+                        <ArcadeIcon name="history" className="w-4 h-4" />
+                        <span>{$t.viewBattleHistory || 'VIEW BATTLE HISTORY'}</span>
+                    </button>
+                {/if}
+
+                {#if isHost}
+                    <div class="flex gap-2">
+                        <button
+                            type="button"
+                            on:click={() => sendMessage('play-again', { gameId: game.id, loading: true })}
+                            class="btn-arcade flex-1 py-2.5 px-4 text-xs sm:text-sm"
+                            style="--btn-color: var(--color-warning);"
+                        >
+                            <ArcadeIcon name="refresh" className="w-4 h-4" />
+                            <span>{$t.playAgain || 'PLAY AGAIN'}</span>
+                        </button>
+                        <button
+                            type="button"
+                            on:click={() => {
+                                if (game?.id && player?.id) {
+                                    sendMessage('leave-game', { gameId: game.id, playerId: player.id });
+                                }
+                                resetToMenu();
+                            }}
+                            class="btn-arcade btn-neutral px-4 py-2.5 text-xs sm:text-sm"
+                        >
+                            <ArcadeIcon name="home" className="w-4 h-4" />
+                            <span>{$t.mainMenu || 'MENU'}</span>
+                        </button>
+                    </div>
+                {:else}
+                    <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                        <div class="flex-1 p-2.5 cut-sm bg-[#0a0914] border border-[#332e59] text-center flex items-center justify-center">
+                            <span class="text-xs font-sans text-slate-300 font-medium">
+                                {$t.waitingForHostToRestart || 'Waiting for host to start a new game...'}
+                            </span>
+                        </div>
+                        <button
+                            type="button"
+                            on:click={() => {
+                                if (game?.id && player?.id) {
+                                    sendMessage('leave-game', { gameId: game.id, playerId: player.id });
+                                }
+                                resetToMenu();
+                            }}
+                            class="btn-arcade btn-neutral px-4 py-2.5 text-xs sm:text-sm"
+                        >
+                            <ArcadeIcon name="home" className="w-4 h-4" />
+                            <span>{$t.mainMenu || 'MENU'}</span>
+                        </button>
+                    </div>
+                {/if}
+            </div>
         </div>
     </div>
 
-    <!-- Action Buttons (Always visible above footer, never buried in scroll) -->
-    <div class="space-y-2 pt-2 border-t border-[#332e59] flex-shrink-0 mb-1.5">
-        {#if game?.battleHistory && game.battleHistory.length > 0}
-            <button
-                type="button"
-                on:click={() => showBattleHistory.set(true)}
-                class="btn-arcade w-full py-2.5 px-4 text-xs sm:text-sm"
-                style="--btn-color: var(--color-primary);"
-            >
-                <ArcadeIcon name="history" className="w-4 h-4" />
-                <span>{$t.viewBattleHistory || 'VIEW BATTLE HISTORY'}</span>
-            </button>
-        {/if}
-
-        {#if isHost}
-            <div class="flex gap-2">
-                <button
-                    type="button"
-                    on:click={() => sendMessage('play-again', { gameId: game.id, loading: true })}
-                    class="btn-arcade flex-1 py-2.5 px-4 text-xs sm:text-sm"
-                    style="--btn-color: var(--color-warning);"
-                >
-                    <ArcadeIcon name="refresh" className="w-4 h-4" />
-                    <span>{$t.playAgain || 'PLAY AGAIN'}</span>
-                </button>
-                <button
-                    type="button"
-                    on:click={() => {
-                        if (game?.id && player?.id) {
-                            sendMessage('leave-game', { gameId: game.id, playerId: player.id });
-                        }
-                        resetToMenu();
-                    }}
-                    class="btn-arcade btn-neutral px-4 py-2.5 text-xs sm:text-sm"
-                >
-                    <ArcadeIcon name="home" className="w-4 h-4" />
-                    <span>{$t.mainMenu || 'MENU'}</span>
-                </button>
-            </div>
-        {:else}
-            <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                <div class="flex-1 p-2.5 cut-sm bg-[#0a0914] border border-[#332e59] text-center flex items-center justify-center">
-                    <span class="text-xs font-sans text-slate-300 font-medium">
-                        {$t.waitingForHostToRestart || 'Waiting for host to start a new game...'}
-                    </span>
-                </div>
-                <button
-                    type="button"
-                    on:click={() => {
-                        if (game?.id && player?.id) {
-                            sendMessage('leave-game', { gameId: game.id, playerId: player.id });
-                        }
-                        resetToMenu();
-                    }}
-                    class="btn-arcade btn-neutral px-4 py-2.5 text-xs sm:text-sm"
-                >
-                    <ArcadeIcon name="home" className="w-4 h-4" />
-                    <span>{$t.mainMenu || 'MENU'}</span>
-                </button>
-            </div>
-        {/if}
-    </div>
-
-    <!-- 4 SVG Arcade Reactions Footer (NO Avatars) -->
+    <!-- Sticky 4 SVG Arcade Reactions Footer (NO Avatars) -->
     <footer class="pt-1.5 border-t border-[#332e59] flex-shrink-0">
         <SvgReactionButtons compact={true} />
     </footer>
 </div>
+
+{#if game?.finalePoster}
+    <dialog
+        bind:this={posterDialogEl}
+        class="arcade-modal"
+        aria-label={$t.finalePosterHeroTitle || 'GRAND FINALE POSTER'}
+        closedby="any"
+        on:close={() => { showPosterModal = false; }}
+    >
+        <div class="arcade-modal-card cut-md bg-[#131126] border-2 w-full max-w-sm p-3.5 space-y-3 shadow-2xl select-none" style="border-color: {game.finalePoster.accent || '#FF00A8'};">
+            <div class="flex items-center justify-between gap-2">
+                <span class="font-display text-xs uppercase tracking-wider text-amber-300">
+                    🏆 {$t.finalePosterHeroTitle || 'GRAND FINALE POSTER'}
+                </span>
+                <button
+                    type="button"
+                    aria-label={$t.dismiss || 'Close'}
+                    on:click={() => { showPosterModal = false; }}
+                    class="cut-sm min-w-[34px] min-h-[34px] px-2 py-1 bg-[#0a0914] border border-[#332e59] text-xs text-slate-200 hover:text-white cursor-pointer"
+                >✕</button>
+            </div>
+
+            <FinalePosterCard poster={game.finalePoster} size="modal" />
+
+            <button
+                type="button"
+                on:click={handleSavePosterPng}
+                disabled={savingPoster}
+                data-testid="save-finale-poster-modal-btn"
+                class="btn-arcade w-full py-2.5 text-xs sm:text-sm"
+                style="--btn-color: var(--color-primary);"
+            >
+                <span>📤 {savingPoster ? ($t.saving || 'Saving...') : ($t.saveSharePoster || 'SAVE / SHARE POSTER PNG')}</span>
+            </button>
+        </div>
+    </dialog>
+{/if}

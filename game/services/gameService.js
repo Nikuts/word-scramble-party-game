@@ -1,6 +1,12 @@
 import * as helpers from '../helpers.js';
+import * as manager from '../manager.js';
 import * as timerService from './timerService.js';
-import { TIMEOUT_ANSWER_PLACEHOLDER, QUESTIONS_PER_ROUND } from '../../shared/config.js';
+import {
+    TIMEOUT_ANSWER_PLACEHOLDER,
+    QUESTIONS_PER_ROUND,
+    FINALE_SPOTLIGHT_SECONDS,
+    SLOWPOKE_FINALE_SPOTLIGHT_SECONDS
+} from '../../shared/config.js';
 import { extractCleanWords } from './wordBankEngine.js';
 
 export function calculateGameSuperlatives(game) {
@@ -353,10 +359,7 @@ export function calculateGameSuperlatives(game) {
     return superlatives;
 }
 
-export function endGame(io, game) {
-    if (!game) return;
-    console.log(`[Game ${game.id}] Ending game.`);
-    timerService.clearPhaseTimer(game);
+function archiveCompletedBattleSchedule(game) {
     if (!Array.isArray(game.battleHistory)) {
         game.battleHistory = [];
     }
@@ -373,6 +376,57 @@ export function endGame(io, game) {
     if (typeof game.currentRound === 'number' && game.currentRound > QUESTIONS_PER_ROUND.length) {
         game.currentRound = QUESTIONS_PER_ROUND.length;
     }
+}
+
+function enterFinaleSpotlightPhase(io, game) {
+    const baseSec = timerService.getTimerValue(game, FINALE_SPOTLIGHT_SECONDS, SLOWPOKE_FINALE_SPOTLIGHT_SECONDS);
+    const ttsDuration = Number(game.finaleTtsAudio?.durationSec || 0);
+    const duration = ttsDuration > 0
+        ? Math.min(20, Math.max(baseSec, Math.ceil(ttsDuration) + 3))
+        : baseSec;
+    game.finaleSpotlightDuration = duration;
+    timerService.startPhaseTimer(io, game, 'finale_spotlight', duration, (ioArg, g) => endGame(ioArg, g));
+}
+
+export async function finishMatchAndStartSpotlightOrResults(io, game) {
+    if (!game || game.phase === 'finale_spotlight' || game.phase === 'results') return;
+
+    timerService.clearPhaseTimer(game);
+    archiveCompletedBattleSchedule(game);
+
+    const hasReadyContentNow = Boolean(game.finalePoster || (game.matchRoast?.spotlightCards?.length > 0));
+    if (!hasReadyContentNow && game.finaleBonusPromise) {
+        const expectedInstanceId = game.gameInstanceId || 1;
+        try {
+            await Promise.race([
+                game.finaleBonusPromise,
+                new Promise(resolve => setTimeout(resolve, 1200))
+            ]);
+        } catch {}
+        if (
+            (manager.getGame(game.id) && manager.getGame(game.id) !== game) ||
+            (game.gameInstanceId || 1) !== expectedInstanceId ||
+            game.phase === 'results' ||
+            game.phase === 'finale_spotlight' ||
+            game.phase === 'lobby'
+        ) {
+            return;
+        }
+    }
+
+    const hasSpotlightContent = Boolean(game.finalePoster || (game.matchRoast?.spotlightCards?.length > 0));
+    if (hasSpotlightContent) {
+        enterFinaleSpotlightPhase(io, game);
+    } else {
+        endGame(io, game);
+    }
+}
+
+export function endGame(io, game) {
+    if (!game) return;
+    console.log(`[Game ${game.id}] Ending game.`);
+    timerService.clearPhaseTimer(game);
+    archiveCompletedBattleSchedule(game);
     game.players.sort((a, b) => (b.score || 0) - (a.score || 0));
     game.superlatives = calculateGameSuperlatives(game);
     game.phase = 'results';
@@ -476,6 +530,12 @@ export function resetGameForRestart(game) {
         prefetchedFinalRoundPrompts: null,
         prefetchedFinalRoundMode: null,
         prefetchedFinalRoundPromise: null,
+        finalePoster: null,
+        matchRoast: null,
+        finaleTtsAudio: null,
+        finaleBonusPromise: null,
+        finaleBonusStartedForInstance: null,
+        finaleSpotlightDuration: null,
         currentVotingBattleIndex: 0,
         playerReconnectionTimers: {},
         playerAwayTimers: {},

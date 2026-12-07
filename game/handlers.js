@@ -31,7 +31,8 @@ import {
     handleSubmitBattleAnswer,
     handleVote,
     handleRerollQuestion,
-    handleUseTimeBoost
+    handleUseTimeBoost,
+    handleSkipFinaleSpotlight
 } from './handlers/gameplayHandlers.js';
 
 export { withValidation };
@@ -72,6 +73,7 @@ export function registerEventHandlers(io, socket) {
     
     // Game management
     socket.on('leave-game', withValidation(schemas.playerAndGameIdSchema, handleLeaveGame.bind(socket)));
+    socket.on('skip-finale-spotlight', withValidation(schemas.gameIdSchema, handleSkipFinaleSpotlight.bind(socket)));
     socket.on('play-again', withValidation(schemas.gameIdSchema, handlePlayAgain.bind(socket)));
     socket.on('force-end-game', withValidation(schemas.gameIdSchema, handleForceEndGame.bind(socket)));
     

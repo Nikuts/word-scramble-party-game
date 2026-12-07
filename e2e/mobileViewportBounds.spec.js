@@ -37,7 +37,8 @@ test.describe('Mobile Viewport Bounds & Usability Audit', () => {
                     
                     const url = `/?debug=${screen.id}&viewport=mobile&hideToolbar=1`;
                     await page.goto(url);
-                    await page.waitForTimeout(300);
+                    await expect(page.locator('button:visible').first()).toBeVisible({ timeout: 5000 }).catch(() => {});
+                    await page.waitForTimeout(200);
 
                     // 1. Assert zero horizontal overflow on all mobile viewports
                     const overflow = await page.evaluate(() => {
@@ -60,21 +61,32 @@ test.describe('Mobile Viewport Bounds & Usability Audit', () => {
                         expect(btnCount).toBeGreaterThanOrEqual(1);
                     }
 
-                    // 4. Guard PlayerResultsView action buttons stay above reaction footer without overlapping
+                    // 4. Guard PlayerResultsView sticky reaction footer stays within viewport and action buttons scroll cleanly above it
                     if (screen.id === 'player_results') {
-                        const historyBtn = page.locator('button:has-text("VIEW BATTLE HISTORY"), button:has-text("ІСТОРІЯ БИТВ")').first();
+                        const historyBtn = page.locator('button:has-text("BATTLE HISTORY"), button:has-text("ІСТОРІЯ БИТВ")').first();
+                        const posterBtn = page.locator('[data-testid="open-finale-poster-btn"]');
                         const playAgainBtn = page.locator('button:has-text("PLAY AGAIN"), button:has-text("ГРАТИ ЗНОВУ")').first();
                         const footer = page.locator('footer').first();
 
-                        await expect(historyBtn).toBeVisible();
                         await expect(footer).toBeVisible();
-
-                        const historyBox = await historyBtn.boundingBox();
                         const footerBox = await footer.boundingBox();
-                        expect(historyBox.y + historyBox.height, `Battle History button overlapped footer on ${vp.name}`).toBeLessThanOrEqual(footerBox.y + 2);
                         expect(footerBox.y + footerBox.height, `Reaction footer clipped below viewport on ${vp.name}`).toBeLessThanOrEqual(vp.height + 2);
 
-                        if (await playAgainBtn.isVisible()) {
+                        await historyBtn.scrollIntoViewIfNeeded();
+                        await expect(historyBtn).toBeVisible();
+                        const historyBox = await historyBtn.boundingBox();
+                        expect(historyBox.y + historyBox.height, `Battle History button overlapped footer on ${vp.name}`).toBeLessThanOrEqual(footerBox.y + 2);
+
+                        if (await posterBtn.count() > 0) {
+                            await posterBtn.scrollIntoViewIfNeeded();
+                            await expect(posterBtn).toBeVisible();
+                            const posterBox = await posterBtn.boundingBox();
+                            expect(posterBox.y + posterBox.height, `Finale Poster button overlapped footer on ${vp.name}`).toBeLessThanOrEqual(footerBox.y + 2);
+                        }
+
+                        if (await playAgainBtn.count() > 0) {
+                            await playAgainBtn.scrollIntoViewIfNeeded();
+                            await expect(playAgainBtn).toBeVisible();
                             const playAgainBox = await playAgainBtn.boundingBox();
                             expect(playAgainBox.y + playAgainBox.height, `Play Again button overlapped footer on ${vp.name}`).toBeLessThanOrEqual(footerBox.y + 2);
                         }
@@ -154,7 +166,7 @@ test.describe('Mobile Viewport Bounds & Usability Audit', () => {
     test('PlayerResultsView displays expanded personal accolades cleanly on 390x844 mobile', async ({ page }) => {
         await page.setViewportSize({ width: 390, height: 844 });
         await page.goto('/?debug=player_results&players=6&pIndex=0&lang=en&viewport=mobile&hideToolbar=1');
-        await page.waitForSelector('button:has-text("VIEW BATTLE HISTORY")');
+        await page.waitForSelector('button:has-text("BATTLE HISTORY")');
 
         // p1 holds rainbowAlchemist, secretAdmirer, quickdraw -> verify formatted metrics appear cleanly
         await expect(page.locator('text=Rainbow Alchemist')).toBeVisible();

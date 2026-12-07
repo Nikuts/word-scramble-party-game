@@ -1,6 +1,7 @@
 // game/handlers/gameplayHandlers.js
 import * as manager from '../manager.js';
 import * as battleService from '../services/battleService.js';
+import * as gameService from '../services/gameService.js';
 import * as timerService from '../services/timerService.js';
 import * as helpers from '../helpers.js';
 import { MIN_ANSWER_WORDS, TIMEOUT_ANSWER_PLACEHOLDER } from '../../shared/config.js';
@@ -238,4 +239,11 @@ export function handleUseTimeBoost(io, socket, { gameId, playerId }) {
     });
 
     helpers.playSoundOnClients(io, game, 'sfx_time_boost');
+}
+
+export function handleSkipFinaleSpotlight(io, socket, { gameId }) {
+    const game = manager.getGame(gameId);
+    if (!game || game.phase !== 'finale_spotlight') return;
+    if (!helpers.isHostOrHostDisplay(game, socket)) return;
+    gameService.endGame(io, game);
 }

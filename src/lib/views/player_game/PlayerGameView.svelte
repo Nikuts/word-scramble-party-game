@@ -11,6 +11,7 @@
     import PlayerVotingGetReadyView from './PlayerVotingGetReadyView.svelte';
     import PlayerBattleVotingView from './PlayerBattleVotingView.svelte';
     import PlayerBattleRevealView from './PlayerBattleRevealView.svelte';
+    import PlayerSpotlightView from './PlayerSpotlightView.svelte';
     import PlayerResultsView from './PlayerResultsView.svelte';
     import PixelAvatar from '../../shared/PixelAvatar.svelte';
     import ArcadeIcon from '../../shared/ArcadeIcon.svelte';
@@ -135,6 +136,8 @@
             <PlayerBattleVotingView timer={$phaseTimer} battle={$currentVotingBattle} player={$currentPlayerDetails} gameId={$gameState?.id} players={$gameState?.players}/>
         {:else if $gamePhase === 'battle_result_reveal'}
             <PlayerBattleRevealView timer={$phaseTimer} battle={$currentVotingBattle} player={$currentPlayerDetails} gameId={$gameState?.id} players={$gameState?.players} />
+        {:else if $gamePhase === 'finale_spotlight'}
+            <PlayerSpotlightView game={$gameState} player={$currentPlayerDetails} timer={$phaseTimer} />
         {:else if $gamePhase === 'results'}
             <PlayerResultsView game={$gameState} player={$currentPlayerDetails} />
         {/if}

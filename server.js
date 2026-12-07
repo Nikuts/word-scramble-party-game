@@ -10,7 +10,7 @@ import { fileURLToPath } from 'url';
 import fs from 'fs';
 import { initAiClient } from './geminiService.js';
 import { registerEventHandlers } from './game/handlers.js';
-import { startGarbageCollector, stopGarbageCollector, stopEventLoopMonitor } from './game/manager.js';
+import { getGame, startGarbageCollector, stopGarbageCollector, stopEventLoopMonitor } from './game/manager.js';
 import { terminateWordBankWorker } from './game/services/battleService.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -60,6 +60,24 @@ const io = new SocketIOServer(server, {
 // Register all socket.io event handlers
 io.on('connection', (socket) => {
     registerEventHandlers(io, socket);
+});
+
+// Ephemeral Option A Host TV TTS audio stream (never cached or embedded in Socket.IO state)
+app.get('/api/games/:gameId/audio/:clipId', (req, res) => {
+    const gameId = String(req.params.gameId || '').toUpperCase();
+    const clipId = String(req.params.clipId || '');
+    if (!/^[A-Z0-9]{4}$/.test(gameId) || !/^[a-f0-9]{16,32}$/.test(clipId)) {
+        return res.status(404).end();
+    }
+    const game = getGame(gameId);
+    const ttsAudio = game?.finaleTtsAudio;
+    if (!ttsAudio || ttsAudio.clipId !== clipId || !Buffer.isBuffer(ttsAudio.buffer)) {
+        return res.status(404).end();
+    }
+    res.setHeader('Content-Type', ttsAudio.mimeType || 'audio/wav');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Length', String(ttsAudio.buffer.length));
+    return res.end(ttsAudio.buffer);
 });
 
 const PORT = process.env.PORT || 3000;

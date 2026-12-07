@@ -8,6 +8,8 @@ import {
     SLOWPOKE_FINAL_BATTLE_SECONDS_PER_ANSWER,
     SLOWPOKE_FINAL_BATTLE_SECONDS_PER_VOTE,
     SLOWPOKE_REVEAL_EXTRA_SECONDS,
+    FINALE_SPOTLIGHT_SECONDS,
+    SLOWPOKE_FINALE_SPOTLIGHT_SECONDS,
     getBattleRevealDurationSeconds,
 } from '../shared/config.js';
 import * as frontendConfig from '../src/lib/config.js';
@@ -30,6 +32,9 @@ describe('Step 4: UX Quick Wins, Gemini Structured Output & Shared Config', () =
         it('exports unified constants from shared/config.js and re-exports from src/lib/config.js', () => {
             expect(TIMEOUT_ANSWER_PLACEHOLDER).toBe('::TIMEOUT::');
             expect(GAME_PHASES.BATTLE_VOTING).toBe('battle_voting');
+            expect(GAME_PHASES.FINALE_SPOTLIGHT).toBe('finale_spotlight');
+            expect(FINALE_SPOTLIGHT_SECONDS).toBe(14);
+            expect(SLOWPOKE_FINALE_SPOTLIGHT_SECONDS).toBe(18);
             expect(SOUNDS_ON_HOST_ONLY).toBe(true);
 
             expect(frontendConfig.TIMEOUT_ANSWER_PLACEHOLDER).toBe(TIMEOUT_ANSWER_PLACEHOLDER);
@@ -188,6 +193,10 @@ describe('Step 4: UX Quick Wins, Gemini Structured Output & Shared Config', () =
             expect(UI_TEXT.en.topThreeStandings).toBe('TOP 3 STANDINGS');
             expect(UI_TEXT.ua.topThreeStandings).toBe('ТОП-3 ГРАВЦІВ');
             expect(UI_TEXT.ua.allBattles).toBe('Усі битви');
+            expect(UI_TEXT.en.finaleSpotlightTitle).toBe('FINALE SPOTLIGHT');
+            expect(UI_TEXT.ua.finaleSpotlightTitle).toBe('ФІНАЛЬНИЙ ПОСТЕР');
+            expect(UI_TEXT.en.finalePosterBtn).toBe('FINALE POSTER');
+            expect(UI_TEXT.ua.finalePosterBtn).toBe('ПОСТЕР ФІНАЛУ');
         });
     });
 });

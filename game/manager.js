@@ -152,6 +152,10 @@ export const deleteGame = (gameId) => {
         if (game.playerAwayTimers) {
             Object.values(game.playerAwayTimers).forEach(t => clearTimeout(t));
         }
+        game.finaleTtsAudio = null;
+        game.finalePoster = null;
+        game.matchRoast = null;
+        game.finaleBonusPromise = null;
         delete games[gameId];
     }
 };

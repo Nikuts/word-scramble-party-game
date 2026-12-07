@@ -1,30 +1,44 @@
-import { GoogleGenAI, Type } from "@google/genai";
+import { GoogleGenAI } from "@google/genai";
 import { promises as fs } from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { normalizeFinaleMode } from './shared/finalRoundModes.js';
 import { FALLBACK_CONTENT, getFallbackFinalRoundPrompts } from './game/fallback/index.js';
+import {
+    POSTER_MODE_PALETTES,
+    getFallbackPosterSvgScene,
+    sanitizeHexColor,
+    sanitizePosterSvgScene
+} from './shared/posterUtils.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 let ai = null;
-const primaryModel = process.env.GEMINI_MODEL || "gemini-3.8-flash";
+let betaAi = null;
+const primaryModel = process.env.GEMINI_MODEL || "gemini-4-hydrogen";
 export const GEMINI_REQUEST_TIMEOUT_MS = 8000;
 const MODEL_COOLDOWN_429_MS = 600_000;
 const MODEL_COOLDOWN_503_MS = 25_000;
-const parsedThinkingBudget = Number(process.env.GEMINI_THINKING_BUDGET);
-const DEFAULT_THINKING_BUDGET = (process.env.GEMINI_THINKING_BUDGET !== undefined && process.env.GEMINI_THINKING_BUDGET !== '' && Number.isFinite(parsedThinkingBudget))
-    ? Math.max(0, parsedThinkingBudget)
-    : 0;
+const VALID_THINKING_LEVELS = new Set(['minimal', 'low', 'medium', 'high', 'xhigh']);
+const RAW_ENV_THINKING_LEVEL = String(process.env.GEMINI_THINKING_LEVEL || '').trim().toLowerCase();
+
 const modelCooldownUntil = new Map();
 const modelsWithoutThinkingConfig = new Set();
 const promptTemplateCache = new Map();
 
-function shouldIncludeDefaultThinkingConfig(model) {
-    if (modelsWithoutThinkingConfig.has(model)) return false;
-    if (model === 'gemini-3.5-flash-lite') return false;
-    return true;
+function getDefaultThinkingLevel(model) {
+    if (!model || modelsWithoutThinkingConfig.has(model)) return null;
+    const isGemini4 = String(model).startsWith('gemini-4');
+    if (RAW_ENV_THINKING_LEVEL && VALID_THINKING_LEVELS.has(RAW_ENV_THINKING_LEVEL)) {
+        if (isGemini4 && RAW_ENV_THINKING_LEVEL === 'minimal') {
+            return 'low';
+        }
+        return RAW_ENV_THINKING_LEVEL;
+    }
+    if (isGemini4) return 'low';
+    if (model === 'gemini-3.5-flash-lite') return 'minimal';
+    return null;
 }
 
 export function clearModelCooldownsForTest() {
@@ -34,6 +48,11 @@ export function clearModelCooldownsForTest() {
 
 export function clearPromptCacheForTest() {
     promptTemplateCache.clear();
+}
+
+export function resetAiClientsForTest() {
+    ai = null;
+    betaAi = null;
 }
 
 export function setModelCooldown(model, durationMs, now = Date.now()) {
@@ -51,6 +70,26 @@ export function getModelCooldownUntilForTest(model) {
 
 export function computeRoundRequestTimeoutMs(numPlayers = 4) {
     return Math.min(18000, GEMINI_REQUEST_TIMEOUT_MS + Math.max(0, Number(numPlayers) - 4) * 700);
+}
+
+function isFeatureEnvEnabled(envName) {
+    if (process.env.DISABLE_GEMINI_AI === '1') return false;
+    const raw = process.env[envName];
+    if (raw === undefined || raw === '') return true;
+    const normalized = String(raw).trim().toLowerCase();
+    return !['0', 'false', 'off', 'no'].includes(normalized);
+}
+
+export function isAiRoastEnabled() {
+    return isFeatureEnvEnabled('ENABLE_AI_ROAST');
+}
+
+export function isAiPosterEnabled() {
+    return isFeatureEnvEnabled('ENABLE_AI_POSTER');
+}
+
+export function isAiTtsEnabled() {
+    return isFeatureEnvEnabled('ENABLE_AI_TTS');
 }
 
 /**
@@ -156,35 +195,35 @@ export function buildModeToneInstructions(is18PlusMode = false, sillyMode = fals
 }
 
 export const THEMES_RESPONSE_SCHEMA = {
-    type: Type.OBJECT,
+    type: 'object',
     properties: {
         themes: {
-            type: Type.ARRAY,
-            minItems: '3',
-            maxItems: '3',
-            items: { type: Type.STRING }
+            type: 'array',
+            minItems: 3,
+            maxItems: 3,
+            items: { type: 'string' }
         }
     },
     required: ['themes']
 };
 
 export const ROUND_DATA_RESPONSE_SCHEMA = {
-    type: Type.OBJECT,
+    type: 'object',
     properties: {
         playerQuestions: {
-            type: Type.ARRAY,
+            type: 'array',
             items: {
-                type: Type.ARRAY,
-                items: { type: Type.STRING }
+                type: 'array',
+                items: { type: 'string' }
             }
         },
         battlePrompts: {
-            type: Type.ARRAY,
-            items: { type: Type.STRING }
+            type: 'array',
+            items: { type: 'string' }
         },
         fallbackWords: {
-            type: Type.ARRAY,
-            items: { type: Type.STRING }
+            type: 'array',
+            items: { type: 'string' }
         }
     },
     required: ['playerQuestions', 'battlePrompts', 'fallbackWords']
@@ -204,30 +243,30 @@ export function buildRoundDataResponseSchema(
     const maxFb = Math.max(minFb, Number(maxFallbackPhrases) || minFb);
 
     return {
-        type: Type.OBJECT,
+        type: 'object',
         properties: {
             playerQuestions: {
-                type: Type.ARRAY,
-                minItems: String(setsCount),
-                maxItems: String(setsCount),
+                type: 'array',
+                minItems: setsCount,
+                maxItems: setsCount,
                 items: {
-                    type: Type.ARRAY,
-                    minItems: String(qCount),
-                    maxItems: String(qCount),
-                    items: { type: Type.STRING }
+                    type: 'array',
+                    minItems: qCount,
+                    maxItems: qCount,
+                    items: { type: 'string' }
                 }
             },
             battlePrompts: {
-                type: Type.ARRAY,
-                minItems: String(battleCount),
-                maxItems: String(battleCount),
-                items: { type: Type.STRING }
+                type: 'array',
+                minItems: battleCount,
+                maxItems: battleCount,
+                items: { type: 'string' }
             },
             fallbackWords: {
-                type: Type.ARRAY,
-                minItems: String(minFb),
-                maxItems: String(maxFb),
-                items: { type: Type.STRING }
+                type: 'array',
+                minItems: minFb,
+                maxItems: maxFb,
+                items: { type: 'string' }
             }
         },
         required: ['playerQuestions', 'battlePrompts', 'fallbackWords']
@@ -235,15 +274,15 @@ export function buildRoundDataResponseSchema(
 }
 
 export const FINAL_ROUND_RESPONSE_SCHEMA = {
-    type: Type.OBJECT,
+    type: 'object',
     properties: {
         finalPrompts: {
-            type: Type.ARRAY,
+            type: 'array',
             items: {
-                type: Type.OBJECT,
+                type: 'object',
                 properties: {
-                    genre: { type: Type.STRING },
-                    premise: { type: Type.STRING }
+                    genre: { type: 'string' },
+                    premise: { type: 'string' }
                 },
                 required: ['genre', 'premise']
             }
@@ -255,18 +294,64 @@ export const FINAL_ROUND_RESPONSE_SCHEMA = {
 export function buildFinalRoundResponseSchema(numPrompts) {
     const count = Math.max(1, Number(numPrompts) || 1);
     return {
-        type: Type.OBJECT,
+        type: 'object',
         properties: {
             finalPrompts: {
-                type: Type.ARRAY,
-                minItems: String(count),
-                maxItems: String(count),
+                type: 'array',
+                minItems: count,
+                maxItems: count,
                 items: FINAL_ROUND_RESPONSE_SCHEMA.properties.finalPrompts.items
             }
         },
         required: ['finalPrompts']
     };
 }
+
+export const FINALE_POSTER_RESPONSE_SCHEMA = {
+    type: 'object',
+    properties: {
+        svgScene: { type: 'string' },
+        stamp: { type: 'string' },
+        critic: { type: 'string' },
+        accent: { type: 'string' },
+        secondary: { type: 'string' },
+        ttsScript: { type: 'string' }
+    },
+    required: ['svgScene', 'stamp', 'critic', 'accent', 'secondary', 'ttsScript']
+};
+
+export const MATCH_ROAST_RESPONSE_SCHEMA = {
+    type: 'object',
+    properties: {
+        spotlightCards: {
+            type: 'array',
+            minItems: 2,
+            maxItems: 2,
+            items: {
+                type: 'object',
+                properties: {
+                    badge: { type: 'string' },
+                    context: { type: 'string' },
+                    text: { type: 'string' }
+                },
+                required: ['badge', 'context', 'text']
+            }
+        },
+        playerNotes: {
+            type: 'array',
+            minItems: 1,
+            items: {
+                type: 'object',
+                properties: {
+                    playerId: { type: 'string' },
+                    note: { type: 'string' }
+                },
+                required: ['playerId', 'note']
+            }
+        }
+    },
+    required: ['spotlightCards', 'playerNotes']
+};
 
 /**
  * Wraps a user/game theme as quoted data and strips control characters to mitigate prompt injection.
@@ -282,7 +367,7 @@ export function sanitizeThemeForPrompt(rawTheme) {
 }
 
 /**
- * Initializes or returns the Gemini client. Supports both GEMINI_API_KEY and API_KEY.
+ * Initializes or returns the primary GA v1 Gemini client. Supports both GEMINI_API_KEY and API_KEY.
  */
 export function initAiClient() {
     if (ai) return ai;
@@ -297,7 +382,7 @@ export function initAiClient() {
     }
     try {
         ai = new GoogleGenAI({
-            apiKey: apiKey,
+            apiKey,
             httpOptions: {
                 headers: {
                     'User-Agent': 'aistudio-build'
@@ -319,18 +404,94 @@ function getAiClient() {
     return ai;
 }
 
+function getBetaAiClient() {
+    if (betaAi) return betaAi;
+    if (process.env.DISABLE_GEMINI_AI === '1') return null;
+    const apiKey = process.env.GEMINI_API_KEY || process.env.API_KEY;
+    if (!apiKey) return null;
+    try {
+        betaAi = new GoogleGenAI({
+            apiKey,
+            apiVersion: 'v1beta',
+            httpOptions: {
+                headers: {
+                    'User-Agent': 'aistudio-build'
+                }
+            }
+        });
+        return betaAi;
+    } catch (error) {
+        console.warn("[Gemini] Failed to initialize v1beta client for TTS:", error);
+        return null;
+    }
+}
+
+function extractInteractionText(interaction) {
+    if (!interaction || typeof interaction !== 'object') return null;
+    if (typeof interaction.output_text === 'string' && interaction.output_text.trim()) {
+        return interaction.output_text;
+    }
+    if (Array.isArray(interaction.steps) && interaction.steps.length > 0) {
+        const trailingTexts = [];
+        for (let i = interaction.steps.length - 1; i >= 0; i--) {
+            const step = interaction.steps[i];
+            if (!step || step.type !== 'model_output') {
+                if (trailingTexts.length > 0) break;
+                continue;
+            }
+            const stepText = (step.content || [])
+                .filter(part => part && part.type === 'text' && typeof part.text === 'string')
+                .map(part => part.text)
+                .join('');
+            if (stepText) trailingTexts.unshift(stepText);
+        }
+        const combined = trailingTexts.join('');
+        if (combined.trim()) return combined;
+    }
+    if (typeof interaction.text === 'string' && interaction.text.trim()) {
+        return interaction.text;
+    }
+    return null;
+}
+
+function extractInteractionAudio(interaction) {
+    if (!interaction || typeof interaction !== 'object') return null;
+    if (interaction.output_audio && typeof interaction.output_audio.data === 'string' && interaction.output_audio.data) {
+        return {
+            data: interaction.output_audio.data,
+            mime_type: interaction.output_audio.mime_type || 'audio/wav'
+        };
+    }
+    if (Array.isArray(interaction.steps)) {
+        for (let i = interaction.steps.length - 1; i >= 0; i--) {
+            const step = interaction.steps[i];
+            if (step?.type !== 'model_output' || !Array.isArray(step.content)) continue;
+            for (let j = step.content.length - 1; j >= 0; j--) {
+                const part = step.content[j];
+                if (part?.type === 'audio' && typeof part.data === 'string' && part.data) {
+                    return {
+                        data: part.data,
+                        mime_type: part.mime_type || 'audio/wav'
+                    };
+                }
+            }
+        }
+    }
+    return null;
+}
+
 /**
- * Executes a Gemini generateContent request with multi-model fallback, structured output, timeout, and exponential backoff retry.
+ * Executes a Gemini v1 Interactions API request with multi-model fallback, structured output, timeout, and exponential backoff retry.
  * Handles transient 503 (High Demand/Service Unavailable), 429 (Resource Exhausted), 500, and timeout errors.
  * @param {string} prompt The text prompt.
- * @param {object} customConfig Optional model configuration (including responseSchema).
+ * @param {object} customConfig Optional request configuration (`responseSchema`, `systemInstruction`, `timeoutMs`, `maxRetries`, `thinkingLevel`).
  * @returns {Promise<string | null>} The raw response text or null if all attempts fail.
  */
 async function generateContentWithFallback(prompt, customConfig = {}) {
     const client = getAiClient();
     if (!client) return null;
 
-    // Supported modern model fallback chain
+    // Supported modern model fallback chain (100% Free-Tier compatible)
     const candidateModels = Array.from(new Set([
         primaryModel,
         "gemini-3.5-flash-lite",
@@ -338,7 +499,12 @@ async function generateContentWithFallback(prompt, customConfig = {}) {
     ]));
 
     const timeoutMs = customConfig.timeoutMs || GEMINI_REQUEST_TIMEOUT_MS;
-    const { timeoutMs: _omitTimeout, thinkingConfig: explicitThinkingConfig, ...sdkConfig } = customConfig;
+    const maxRetries = Math.max(1, Number(customConfig.maxRetries) || 2);
+    const {
+        responseSchema,
+        systemInstruction,
+        thinkingLevel: explicitThinkingLevel
+    } = customConfig;
 
     const now = Date.now();
     const activeCandidates = candidateModels.filter(m => (modelCooldownUntil.get(m) || 0) <= now);
@@ -346,13 +512,12 @@ async function generateContentWithFallback(prompt, customConfig = {}) {
 
     for (let mIndex = 0; mIndex < modelsToTry.length; mIndex++) {
         const candidateModel = modelsToTry[mIndex];
-        const maxRetries = 2;
         let retryingWithoutThinking = false;
 
         for (let attempt = 1; attempt <= maxRetries; attempt++) {
             const controller = new AbortController();
             let timeoutId = null;
-            let sentThinkingConfig = false;
+            let sentThinkingLevel = false;
             try {
                 const timeoutPromise = new Promise((_, reject) => {
                     timeoutId = setTimeout(() => {
@@ -361,44 +526,47 @@ async function generateContentWithFallback(prompt, customConfig = {}) {
                     }, timeoutMs);
                 });
 
-                const requestConfig = {
-                    responseMimeType: "application/json",
-                    abortSignal: controller.signal,
-                    ...sdkConfig
+                const resolvedThinkingLevel = explicitThinkingLevel === null || retryingWithoutThinking
+                    ? null
+                    : (explicitThinkingLevel || getDefaultThinkingLevel(candidateModel));
+
+                const requestParams = {
+                    model: candidateModel,
+                    input: prompt,
+                    store: false,
+                    response_format: responseSchema
+                        ? { type: 'text', mime_type: 'application/json', schema: responseSchema }
+                        : { type: 'text', mime_type: 'application/json' }
                 };
-                if (
-                    explicitThinkingConfig !== null &&
-                    !retryingWithoutThinking &&
-                    !modelsWithoutThinkingConfig.has(candidateModel) &&
-                    (explicitThinkingConfig !== undefined || shouldIncludeDefaultThinkingConfig(candidateModel))
-                ) {
-                    requestConfig.thinkingConfig = explicitThinkingConfig !== undefined
-                        ? explicitThinkingConfig
-                        : { thinkingBudget: DEFAULT_THINKING_BUDGET };
-                    sentThinkingConfig = true;
+                if (systemInstruction) {
+                    requestParams.system_instruction = systemInstruction;
+                }
+                if (resolvedThinkingLevel) {
+                    requestParams.generation_config = { thinking_level: resolvedThinkingLevel };
+                    sentThinkingLevel = true;
                 }
 
-                const requestPromise = client.models.generateContent({
-                    model: candidateModel,
-                    contents: prompt,
-                    config: requestConfig,
+                const requestPromise = client.interactions.create(requestParams, {
+                    signal: controller.signal,
+                    timeout_ms: timeoutMs
                 });
 
-                const response = await Promise.race([requestPromise, timeoutPromise]);
+                const interaction = await Promise.race([requestPromise, timeoutPromise]);
+                const extractedText = extractInteractionText(interaction);
 
-                if (response?.text) {
-                    if (retryingWithoutThinking && explicitThinkingConfig === undefined) {
+                if (extractedText) {
+                    if (retryingWithoutThinking && explicitThinkingLevel === undefined) {
                         modelsWithoutThinkingConfig.add(candidateModel);
                     }
                     modelCooldownUntil.delete(candidateModel);
-                    return response.text;
+                    return extractedText;
                 }
             } catch (error) {
                 const errorMessage = String(error?.message || error || '');
                 const errorCode = String(error?.cause?.code || error?.code || '');
                 const isQuota429 = errorMessage.includes('429') || errorMessage.includes('RESOURCE_EXHAUSTED');
                 const isUnavailable503 = errorMessage.includes('503') || errorMessage.includes('UNAVAILABLE') || errorMessage.includes('high demand');
-                const isTimeoutError = errorMessage.includes('timed out') || errorMessage.includes('AbortError');
+                const isTimeoutError = errorMessage.includes('timed out') || errorMessage.includes('AbortError') || error?.name === 'AbortError';
                 const isNetworkError = /fetch failed|ECONNRESET|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|UND_ERR_SOCKET|socket hang up/i.test(errorMessage)
                     || /ECONNRESET|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|UND_ERR_SOCKET/i.test(errorCode);
                 const isTransientError = isUnavailable503 ||
@@ -415,9 +583,9 @@ async function generateContentWithFallback(prompt, customConfig = {}) {
 
                 const isApiKeyInvalid = /API_KEY_INVALID|API key not valid/i.test(errorMessage);
                 const isInvalidArg400 = !isApiKeyInvalid && (/thinking/i.test(errorMessage) || errorMessage.includes('400') || errorMessage.includes('INVALID_ARGUMENT'));
-                if (!isTransientError && sentThinkingConfig && !retryingWithoutThinking && isInvalidArg400) {
+                if (!isTransientError && sentThinkingLevel && !retryingWithoutThinking && isInvalidArg400) {
                     retryingWithoutThinking = true;
-                    console.warn(`[Gemini] Model '${candidateModel}' rejected request with thinkingConfig; retrying once without thinkingConfig.`);
+                    console.warn(`[Gemini] Model '${candidateModel}' rejected request with thinking_level; retrying once without thinking_level.`);
                     attempt--;
                     continue;
                 }
@@ -452,10 +620,10 @@ async function generateContentWithFallback(prompt, customConfig = {}) {
 
 /**
  * Reads a prompt template from the /prompts directory and injects variables.
- * Automatically resolves language-specific prompt files (e.g. /prompts/uk/ or /prompts/en/).
+ * Automatically resolves language-specific prompt files (e.g. /prompts/ua/ or /prompts/en/).
  * @param {string} promptName - The name of the prompt file (e.g., 'themes').
  * @param {object} replacements - Key/value pairs to replace placeholders in the prompt.
- * @param {string} [language] - Language code ('en' or 'uk'). Defaults to 'en'.
+ * @param {string} [language] - Language code ('en' or 'uk'/'ua'). Defaults to 'en'.
  * @returns {Promise<string>} The processed prompt string.
  */
 export async function getPrompt(promptName, replacements = {}, language = 'en') {
@@ -489,60 +657,60 @@ export async function getPrompt(promptName, replacements = {}, language = 'en') 
  * @returns {object | null} The parsed JSON object or null if parsing fails.
  */
 function parseJsonResponse(jsonString) {
-  if (!jsonString || typeof jsonString !== 'string') return null;
-  let cleanString = jsonString.trim();
+    if (!jsonString || typeof jsonString !== 'string') return null;
+    let cleanString = jsonString.trim();
 
-  // Strip markdown code fences (```json ... ``` or ``` ... ```)
-  const fenceRegex = /```(?:json)?\s*\n?([\s\S]*?)\n?\s*```/i;
-  const match = cleanString.match(fenceRegex);
-  if (match && match[1]) {
-    cleanString = match[1].trim();
-  }
+    // Strip markdown code fences (```json ... ``` or ``` ... ```)
+    const fenceRegex = /```(?:json)?\s*\n?([\s\S]*?)\n?\s*```/i;
+    const match = cleanString.match(fenceRegex);
+    if (match && match[1]) {
+        cleanString = match[1].trim();
+    }
 
-  // Find outermost JSON object/array boundaries if extra conversational text exists before or after JSON
-  const firstBrace = cleanString.indexOf('{');
-  const firstBracket = cleanString.indexOf('[');
-  let startIdx = -1;
-  let openChar = '';
-  if (firstBrace !== -1 && (firstBracket === -1 || firstBrace < firstBracket)) {
-    startIdx = firstBrace;
-    openChar = '{';
-  } else if (firstBracket !== -1) {
-    startIdx = firstBracket;
-    openChar = '[';
-  }
+    // Find outermost JSON object/array boundaries if extra conversational text exists before or after JSON
+    const firstBrace = cleanString.indexOf('{');
+    const firstBracket = cleanString.indexOf('[');
+    let startIdx = -1;
+    let openChar = '';
+    if (firstBrace !== -1 && (firstBracket === -1 || firstBrace < firstBracket)) {
+        startIdx = firstBrace;
+        openChar = '{';
+    } else if (firstBracket !== -1) {
+        startIdx = firstBracket;
+        openChar = '[';
+    }
 
-  if (startIdx >= 0) {
-    const closeChar = openChar === '{' ? '}' : ']';
-    const endIdx = cleanString.lastIndexOf(closeChar);
-    cleanString = endIdx > startIdx
-      ? cleanString.slice(startIdx, endIdx + 1)
-      : cleanString.slice(startIdx);
-  }
+    if (startIdx >= 0) {
+        const closeChar = openChar === '{' ? '}' : ']';
+        const endIdx = cleanString.lastIndexOf(closeChar);
+        cleanString = endIdx > startIdx
+            ? cleanString.slice(startIdx, endIdx + 1)
+            : cleanString.slice(startIdx);
+    }
 
-  try {
-    return JSON.parse(cleanString);
-  } catch (e) {
-    console.error("Failed to parse JSON response from Gemini:", e);
-    console.error("Original string:", jsonString);
-    return null;
-  }
+    try {
+        return JSON.parse(cleanString);
+    } catch (e) {
+        console.error("Failed to parse JSON response from Gemini:", e);
+        console.error("Original string:", jsonString);
+        return null;
+    }
 }
 
 function cleanUniqueStrings(list) {
-  if (!Array.isArray(list)) return [];
-  const seen = new Set();
-  const out = [];
-  for (const item of list) {
-    if (typeof item !== 'string') continue;
-    const trimmed = item.trim();
-    if (!trimmed) continue;
-    const key = trimmed.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(trimmed);
-  }
-  return out;
+    if (!Array.isArray(list)) return [];
+    const seen = new Set();
+    const out = [];
+    for (const item of list) {
+        if (typeof item !== 'string') continue;
+        const trimmed = item.trim();
+        if (!trimmed) continue;
+        const key = trimmed.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push(trimmed);
+    }
+    return out;
 }
 
 /**
@@ -555,85 +723,84 @@ function cleanUniqueStrings(list) {
  * @returns {Promise<object | null>} A promise resolving to `{ en?, uk?, ua? }` or null.
  */
 export async function generateThemes(is18PlusMode = false, sillyMode = false, avoidThemes = [], language = null) {
-  const client = getAiClient();
-  if (!client) {
-    console.warn("AI client not available. Using fallback themes.");
-    return null;
-  }
-  const normalizedLang = language
-    ? ((language === 'ua' || language === 'uk' || language === 'Ukrainian') ? 'ua' : 'en')
-    : null;
-  console.log(`Generating new themes from Gemini (18+ Mode: ${is18PlusMode}, Silly Mode: ${sillyMode}, Lang: ${normalizedLang || 'en+ua'})...`);
-
-  const generateForLang = async (langKey) => {
-    const tone = buildModeToneInstructions(is18PlusMode, sillyMode, langKey);
-    let prompt = await getPrompt('themes', { themeTypeInstruction: tone.theme }, langKey);
-    if (Array.isArray(avoidThemes) && avoidThemes.length > 0) {
-      const compactAvoid = avoidThemes.slice(-12).map(t => JSON.stringify(String(t))).join(', ');
-      prompt += langKey === 'ua'
-        ? `\nНЕ повторюйте та не перефразовуйте ці попередні теми: ${compactAvoid}.`
-        : `\nDo NOT repeat or closely paraphrase these recent themes: ${compactAvoid}.`;
+    const client = getAiClient();
+    if (!client) {
+        console.warn("AI client not available. Using fallback themes.");
+        return null;
     }
-    const rawText = await generateContentWithFallback(prompt, {
-      responseSchema: THEMES_RESPONSE_SCHEMA,
-      systemInstruction: buildSystemInstruction(langKey),
-      temperature: 1.05
-    });
-    const parsed = rawText ? parseJsonResponse(rawText) : null;
-    const rawList = (parsed && Array.isArray(parsed.themes)) ? parsed.themes : null;
-    const cleaned = cleanUniqueStrings(rawList);
-    if (cleaned.length === 0) return null;
+    const normalizedLang = language
+        ? ((language === 'ua' || language === 'uk' || language === 'Ukrainian') ? 'ua' : 'en')
+        : null;
+    console.log(`Generating new themes from Gemini (18+ Mode: ${is18PlusMode}, Silly Mode: ${sillyMode}, Lang: ${normalizedLang || 'en+ua'})...`);
 
-    if (cleaned.length < 3) {
-      const packs = FALLBACK_CONTENT[langKey] || FALLBACK_CONTENT.en || [];
-      const avoidSet = new Set([
-        ...(Array.isArray(avoidThemes) ? avoidThemes.map(t => String(t).trim().toLowerCase()) : []),
-        ...cleaned.map(t => t.toLowerCase())
-      ]);
-      const candidates = packs.map(p => p.theme).filter(Boolean);
-      const unseenCandidates = candidates.filter(t => !avoidSet.has(t.toLowerCase()));
-      const pool = unseenCandidates.length >= (3 - cleaned.length) ? unseenCandidates : candidates;
-      for (const candidate of pool) {
-        if (cleaned.length >= 3) break;
-        if (!cleaned.some(existing => existing.toLowerCase() === candidate.toLowerCase())) {
-          cleaned.push(candidate);
+    const generateForLang = async (langKey) => {
+        const tone = buildModeToneInstructions(is18PlusMode, sillyMode, langKey);
+        let prompt = await getPrompt('themes', { themeTypeInstruction: tone.theme }, langKey);
+        if (Array.isArray(avoidThemes) && avoidThemes.length > 0) {
+            const compactAvoid = avoidThemes.slice(-12).map(t => JSON.stringify(String(t))).join(', ');
+            prompt += langKey === 'ua'
+                ? `\nНЕ повторюйте та не перефразовуйте ці попередні теми: ${compactAvoid}.`
+                : `\nDo NOT repeat or closely paraphrase these recent themes: ${compactAvoid}.`;
         }
-      }
+        const rawText = await generateContentWithFallback(prompt, {
+            responseSchema: THEMES_RESPONSE_SCHEMA,
+            systemInstruction: buildSystemInstruction(langKey)
+        });
+        const parsed = rawText ? parseJsonResponse(rawText) : null;
+        const rawList = (parsed && Array.isArray(parsed.themes)) ? parsed.themes : null;
+        const cleaned = cleanUniqueStrings(rawList);
+        if (cleaned.length === 0) return null;
+
+        if (cleaned.length < 3) {
+            const packs = FALLBACK_CONTENT[langKey] || FALLBACK_CONTENT.en || [];
+            const avoidSet = new Set([
+                ...(Array.isArray(avoidThemes) ? avoidThemes.map(t => String(t).trim().toLowerCase()) : []),
+                ...cleaned.map(t => t.toLowerCase())
+            ]);
+            const candidates = packs.map(p => p.theme).filter(Boolean);
+            const unseenCandidates = candidates.filter(t => !avoidSet.has(t.toLowerCase()));
+            const pool = unseenCandidates.length >= (3 - cleaned.length) ? unseenCandidates : candidates;
+            for (const candidate of pool) {
+                if (cleaned.length >= 3) break;
+                if (!cleaned.some(existing => existing.toLowerCase() === candidate.toLowerCase())) {
+                    cleaned.push(candidate);
+                }
+            }
+        }
+        return cleaned.slice(0, 3);
+    };
+
+    try {
+        if (normalizedLang) {
+            const themes = await generateForLang(normalizedLang);
+            if (themes) {
+                const result = normalizedLang === 'ua' ? { uk: themes, ua: themes } : { en: themes };
+                console.log("Successfully generated themes:", result);
+                return result;
+            }
+            return null;
+        }
+
+        const [enSettled, uaSettled] = await Promise.allSettled([
+            generateForLang('en'),
+            generateForLang('ua')
+        ]);
+        const enThemes = enSettled.status === 'fulfilled' ? enSettled.value : null;
+        const uaThemes = uaSettled.status === 'fulfilled' ? uaSettled.value : null;
+
+        if (enThemes || uaThemes) {
+            const result = {
+                ...(enThemes ? { en: enThemes } : {}),
+                ...(uaThemes ? { uk: uaThemes, ua: uaThemes } : {})
+            };
+            console.log("Successfully generated themes:", result);
+            return result;
+        }
+    } catch (err) {
+        console.error("Failed to generate themes:", err);
     }
-    return cleaned.slice(0, 3);
-  };
 
-  try {
-    if (normalizedLang) {
-      const themes = await generateForLang(normalizedLang);
-      if (themes) {
-        const result = normalizedLang === 'ua' ? { uk: themes, ua: themes } : { en: themes };
-        console.log("Successfully generated themes:", result);
-        return result;
-      }
-      return null;
-    }
-
-    const [enSettled, uaSettled] = await Promise.allSettled([
-      generateForLang('en'),
-      generateForLang('ua')
-    ]);
-    const enThemes = enSettled.status === 'fulfilled' ? enSettled.value : null;
-    const uaThemes = uaSettled.status === 'fulfilled' ? uaSettled.value : null;
-
-    if (enThemes || uaThemes) {
-      const result = {
-        ...(enThemes ? { en: enThemes } : {}),
-        ...(uaThemes ? { uk: uaThemes, ua: uaThemes } : {})
-      };
-      console.log("Successfully generated themes:", result);
-      return result;
-    }
-  } catch (err) {
-    console.error("Failed to generate themes:", err);
-  }
-
-  return null;
+    return null;
 }
 
 /**
@@ -649,116 +816,115 @@ export async function generateThemes(is18PlusMode = false, sillyMode = false, av
  * @returns {Promise<{playerQuestions: string[][], battlePrompts: string[], fallbackWords: string[]} | null>}
  */
 export async function generateRoundData(theme, language, numPlayers, numQuestionsPerPlayer, sillyMode, is18PlusMode, avoidPrompts = [], options = {}) {
-  const client = getAiClient();
-  if (!client) {
-    console.warn("AI client not available. Using fallback round data.");
+    const client = getAiClient();
+    if (!client) {
+        console.warn("AI client not available. Using fallback round data.");
+        return null;
+    }
+
+    const numBattlePrompts = typeof options?.numBattlePrompts === 'number'
+        ? Math.max(0, options.numBattlePrompts)
+        : getBattleCountForPlayers(numPlayers);
+    const numQuestionSetsToGenerate = numPlayers + 2;
+    const minFallbackPhrases = Math.min(26, Math.max(16, numPlayers * 2));
+    const maxFallbackPhrases = Math.min(34, Math.max(22, numPlayers * 3));
+
+    console.log(`Generating round data for ${numPlayers} players (${numBattlePrompts} battles). Theme: '${theme}', Language: ${language}, Silly: ${sillyMode}, 18+: ${is18PlusMode}`);
+
+    const isUkrainian = (language === 'ua' || language === 'uk' || language === 'Ukrainian');
+    const tone = buildModeToneInstructions(is18PlusMode, sillyMode, language);
+    const safeTheme = sanitizeThemeForPrompt(theme);
+
+    const battlePromptsSection = numBattlePrompts === 0
+        ? (isUkrainian
+            ? '2. "battlePrompts": Згенеруйте РІВНО 0 унікальних завдань для битв (поверніть []).'
+            : '2. "battlePrompts": Generate EXACTLY 0 unique battle prompts (return []).')
+        : await getPrompt('roundDataBattle', {
+            numBattlePrompts,
+            theme: safeTheme,
+            battlePromptToneInstruction: tone.battlePrompts
+        }, language);
+
+    let prompt = await getPrompt('roundData', {
+        numPlayers,
+        theme: safeTheme,
+        is18PlusMode: is18PlusMode ? 'ON' : 'OFF',
+        sillyMode: sillyMode ? 'ON' : 'OFF',
+        numQuestionSetsToGenerate,
+        numQuestionsPerPlayer,
+        playerQuestionToneInstruction: tone.playerQuestions,
+        battlePromptsSection,
+        minFallbackPhrases,
+        maxFallbackPhrases
+    }, language);
+
+    if (Array.isArray(avoidPrompts) && avoidPrompts.length > 0) {
+        const compactAvoid = avoidPrompts.slice(-30).map(p => String(p).slice(0, 80)).join(' | ');
+        prompt += isUkrainian
+            ? `\nНЕ повторюйте та не перефразовуйте ці уже використані запитання${numBattlePrompts > 0 ? '/теми битв' : ''}: ${compactAvoid}`
+            : `\nDo NOT repeat or paraphrase any of these previously used ${numBattlePrompts > 0 ? 'questions/battle prompts' : 'questions'}: ${compactAvoid}`;
+    }
+
+    const rawText = await generateContentWithFallback(prompt, {
+        responseSchema: buildRoundDataResponseSchema(
+            numQuestionSetsToGenerate,
+            numQuestionsPerPlayer,
+            numBattlePrompts,
+            minFallbackPhrases,
+            maxFallbackPhrases
+        ),
+        systemInstruction: buildSystemInstruction(language),
+        timeoutMs: computeRoundRequestTimeoutMs(numPlayers)
+    });
+    if (!rawText) return null;
+
+    const data = parseJsonResponse(rawText);
+    if (data && Array.isArray(data.playerQuestions) && Array.isArray(data.battlePrompts) && Array.isArray(data.fallbackWords)) {
+        data.playerQuestions = data.playerQuestions
+            .map(qSet => cleanUniqueStrings(qSet))
+            .filter(qSet => qSet.length === numQuestionsPerPlayer);
+        data.battlePrompts = cleanUniqueStrings(data.battlePrompts);
+        data.fallbackWords = cleanUniqueStrings(data.fallbackWords);
+
+        if (data.playerQuestions.length < numPlayers) {
+            console.error(`Gemini failed to provide enough valid question sets. Required: ${numPlayers}, Got: ${data.playerQuestions.length}`);
+            return null;
+        }
+        if (numBattlePrompts > 0 && data.battlePrompts.length === 0) {
+            console.error(`Gemini returned 0 valid battle prompts when ${numBattlePrompts} were required.`);
+            return null;
+        }
+        if (numBattlePrompts > 0 && data.battlePrompts.length < numBattlePrompts) {
+            const langKey = isUkrainian ? 'ua' : 'en';
+            const packs = FALLBACK_CONTENT[langKey] || FALLBACK_CONTENT.en || [];
+            const normalizedTheme = String(theme || '').trim().toLowerCase();
+            const matchingPack = packs.find(p => String(p.theme || '').trim().toLowerCase() === normalizedTheme);
+            const sparePool = [
+                ...(matchingPack?.battlePrompts || []),
+                ...packs.flatMap(p => p.battlePrompts || [])
+            ];
+            const existingSet = new Set(data.battlePrompts.map(bp => bp.toLowerCase()));
+            const avoidSet = new Set((avoidPrompts || []).map(p => String(p).trim().toLowerCase()));
+            for (const bp of sparePool) {
+                if (data.battlePrompts.length >= numBattlePrompts) break;
+                if (!bp) continue;
+                const key = bp.trim().toLowerCase();
+                if (existingSet.has(key) || avoidSet.has(key)) continue;
+                existingSet.add(key);
+                data.battlePrompts.push(bp);
+            }
+        }
+        console.log("Successfully generated round data.");
+        return data;
+    }
+    console.error("Failed to get valid round data JSON from Gemini. Response:", rawText);
     return null;
-  }
-
-  const numBattlePrompts = typeof options?.numBattlePrompts === 'number'
-    ? Math.max(0, options.numBattlePrompts)
-    : getBattleCountForPlayers(numPlayers);
-  const numQuestionSetsToGenerate = numPlayers + 2;
-  const minFallbackPhrases = Math.min(26, Math.max(16, numPlayers * 2));
-  const maxFallbackPhrases = Math.min(34, Math.max(22, numPlayers * 3));
-
-  console.log(`Generating round data for ${numPlayers} players (${numBattlePrompts} battles). Theme: '${theme}', Language: ${language}, Silly: ${sillyMode}, 18+: ${is18PlusMode}`);
-
-  const isUkrainian = (language === 'ua' || language === 'uk' || language === 'Ukrainian');
-  const tone = buildModeToneInstructions(is18PlusMode, sillyMode, language);
-  const safeTheme = sanitizeThemeForPrompt(theme);
-
-  const battlePromptsSection = numBattlePrompts === 0
-      ? (isUkrainian
-          ? '2. "battlePrompts": Згенеруйте РІВНО 0 унікальних завдань для битв (поверніть []).'
-          : '2. "battlePrompts": Generate EXACTLY 0 unique battle prompts (return []).')
-      : await getPrompt('roundDataBattle', {
-          numBattlePrompts,
-          theme: safeTheme,
-          battlePromptToneInstruction: tone.battlePrompts
-      }, language);
-
-  let prompt = await getPrompt('roundData', {
-      numPlayers,
-      theme: safeTheme,
-      is18PlusMode: is18PlusMode ? 'ON' : 'OFF',
-      sillyMode: sillyMode ? 'ON' : 'OFF',
-      numQuestionSetsToGenerate,
-      numQuestionsPerPlayer,
-      playerQuestionToneInstruction: tone.playerQuestions,
-      battlePromptsSection,
-      minFallbackPhrases,
-      maxFallbackPhrases
-  }, language);
-
-  if (Array.isArray(avoidPrompts) && avoidPrompts.length > 0) {
-      const compactAvoid = avoidPrompts.slice(-30).map(p => String(p).slice(0, 80)).join(' | ');
-      prompt += isUkrainian
-          ? `\nНЕ повторюйте та не перефразовуйте ці уже використані запитання${numBattlePrompts > 0 ? '/теми битв' : ''}: ${compactAvoid}`
-          : `\nDo NOT repeat or paraphrase any of these previously used ${numBattlePrompts > 0 ? 'questions/battle prompts' : 'questions'}: ${compactAvoid}`;
-  }
-
-  const rawText = await generateContentWithFallback(prompt, {
-      responseSchema: buildRoundDataResponseSchema(
-          numQuestionSetsToGenerate,
-          numQuestionsPerPlayer,
-          numBattlePrompts,
-          minFallbackPhrases,
-          maxFallbackPhrases
-      ),
-      systemInstruction: buildSystemInstruction(language),
-      temperature: 0.95,
-      timeoutMs: computeRoundRequestTimeoutMs(numPlayers)
-  });
-  if (!rawText) return null;
-
-  const data = parseJsonResponse(rawText);
-  if (data && Array.isArray(data.playerQuestions) && Array.isArray(data.battlePrompts) && Array.isArray(data.fallbackWords)) {
-      data.playerQuestions = data.playerQuestions
-          .map(qSet => cleanUniqueStrings(qSet))
-          .filter(qSet => qSet.length === numQuestionsPerPlayer);
-      data.battlePrompts = cleanUniqueStrings(data.battlePrompts);
-      data.fallbackWords = cleanUniqueStrings(data.fallbackWords);
-
-      if (data.playerQuestions.length < numPlayers) {
-           console.error(`Gemini failed to provide enough valid question sets. Required: ${numPlayers}, Got: ${data.playerQuestions.length}`);
-           return null;
-      }
-      if (numBattlePrompts > 0 && data.battlePrompts.length === 0) {
-           console.error(`Gemini returned 0 valid battle prompts when ${numBattlePrompts} were required.`);
-           return null;
-      }
-      if (numBattlePrompts > 0 && data.battlePrompts.length < numBattlePrompts) {
-           const langKey = isUkrainian ? 'ua' : 'en';
-           const packs = FALLBACK_CONTENT[langKey] || FALLBACK_CONTENT.en || [];
-           const normalizedTheme = String(theme || '').trim().toLowerCase();
-           const matchingPack = packs.find(p => String(p.theme || '').trim().toLowerCase() === normalizedTheme);
-           const sparePool = [
-               ...(matchingPack?.battlePrompts || []),
-               ...packs.flatMap(p => p.battlePrompts || [])
-           ];
-           const existingSet = new Set(data.battlePrompts.map(bp => bp.toLowerCase()));
-           const avoidSet = new Set((avoidPrompts || []).map(p => String(p).trim().toLowerCase()));
-           for (const bp of sparePool) {
-               if (data.battlePrompts.length >= numBattlePrompts) break;
-               if (!bp) continue;
-               const key = bp.trim().toLowerCase();
-               if (existingSet.has(key) || avoidSet.has(key)) continue;
-               existingSet.add(key);
-               data.battlePrompts.push(bp);
-           }
-      }
-      console.log("Successfully generated round data.");
-      return data;
-  }
-  console.error("Failed to get valid round data JSON from Gemini. Response:", rawText);
-  return null;
 }
 
 const FINAL_ROUND_PROMPT_NAMES = {
-  movie: 'finalRound',
-  product: 'finalRoundProduct',
-  news: 'finalRoundNews'
+    movie: 'finalRound',
+    product: 'finalRoundProduct',
+    news: 'finalRoundNews'
 };
 
 /**
@@ -773,91 +939,353 @@ const FINAL_ROUND_PROMPT_NAMES = {
  * @returns {Promise<Array<{genre: string, premise: string}> | null>}
  */
 export async function generateFinalRoundData(theme, language, numPrompts, is18PlusMode, sillyMode = false, avoidPrompts = [], mode = 'movie', options = {}) {
-  const client = getAiClient();
-  if (!client) {
-    console.warn("AI client not available. Using fallback final round data.");
+    const client = getAiClient();
+    if (!client) {
+        console.warn("AI client not available. Using fallback final round data.");
+        return null;
+    }
+    const activeMode = normalizeFinaleMode(mode);
+    const promptName = FINAL_ROUND_PROMPT_NAMES[activeMode] || 'finalRound';
+    console.log(`Generating ${numPrompts} final round (${activeMode}) prompts. Theme: '${theme}', Language: ${language}, Silly: ${sillyMode}, 18+: ${is18PlusMode}`);
+
+    const isUkrainian = (language === 'ua' || language === 'uk' || language === 'Ukrainian');
+    const tone = buildModeToneInstructions(is18PlusMode, sillyMode, language);
+
+    let prompt = await getPrompt(promptName, {
+        theme: sanitizeThemeForPrompt(theme),
+        toneInstruction: tone.finalRound,
+        numPrompts
+    }, language);
+
+    if (Array.isArray(avoidPrompts) && avoidPrompts.length > 0) {
+        const compactAvoid = avoidPrompts.slice(-15).map(p => String(p).slice(0, 90)).join(' | ');
+        const avoidLabel = activeMode === 'product'
+            ? (isUkrainian ? 'ідеї товарів' : 'product concepts')
+            : (activeMode === 'news'
+                ? (isUkrainian ? 'новинні сюжети' : 'news stories')
+                : (isUkrainian ? 'ідеї фільмів' : 'movie prompts'));
+        prompt += isUkrainian
+            ? `\nНЕ повторюйте та не перефразовуйте ці попередні ${avoidLabel}: ${compactAvoid}`
+            : `\nDo NOT repeat or paraphrase these previously used ${avoidLabel}: ${compactAvoid}`;
+    }
+
+    const timeoutPlayers = Number(options?.numPlayers) > 0 ? Number(options.numPlayers) : Math.max(4, numPrompts * 2);
+    const rawText = await generateContentWithFallback(prompt, {
+        responseSchema: buildFinalRoundResponseSchema(numPrompts),
+        systemInstruction: buildSystemInstruction(language),
+        timeoutMs: computeRoundRequestTimeoutMs(timeoutPlayers)
+    });
+    if (!rawText) return null;
+
+    const data = parseJsonResponse(rawText);
+    if (data && Array.isArray(data.finalPrompts)) {
+        const seen = new Set();
+        const cleaned = [];
+        for (const p of data.finalPrompts) {
+            const genre = typeof p?.genre === 'string' ? p.genre.trim() : '';
+            const premise = typeof p?.premise === 'string' ? p.premise.trim() : '';
+            if (!genre || !premise) continue;
+            const key = `${genre.toLowerCase()}:${premise.toLowerCase()}`;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            cleaned.push({ genre, premise });
+        }
+        if (cleaned.length > 0) {
+            const uniqueGenreItems = [];
+            const seenGenres = new Set();
+            const duplicateGenreItems = [];
+            for (const item of cleaned) {
+                const gKey = item.genre.toLowerCase();
+                if (!seenGenres.has(gKey)) {
+                    seenGenres.add(gKey);
+                    uniqueGenreItems.push(item);
+                } else {
+                    duplicateGenreItems.push(item);
+                }
+            }
+            if (uniqueGenreItems.length >= numPrompts) {
+                console.log("Successfully generated final round data.");
+                return uniqueGenreItems;
+            }
+            const fallbackExtras = getFallbackFinalRoundPrompts(language, Math.max(numPrompts * 2, 10), avoidPrompts, activeMode);
+            for (const fb of fallbackExtras) {
+                if (uniqueGenreItems.length >= numPrompts) break;
+                const gKey = String(fb.genre || '').toLowerCase();
+                if (!seenGenres.has(gKey)) {
+                    seenGenres.add(gKey);
+                    uniqueGenreItems.push(fb);
+                }
+            }
+            const combined = [...uniqueGenreItems, ...duplicateGenreItems];
+            if (combined.length >= numPrompts) {
+                console.log("Successfully generated final round data.");
+                return combined.slice(0, numPrompts);
+            }
+        }
+    }
+    console.error("Failed to get valid final round data from Gemini. Response:", rawText);
     return null;
-  }
-  const activeMode = normalizeFinaleMode(mode);
-  const promptName = FINAL_ROUND_PROMPT_NAMES[activeMode] || 'finalRound';
-  console.log(`Generating ${numPrompts} final round (${activeMode}) prompts. Theme: '${theme}', Language: ${language}, Silly: ${sillyMode}, 18+: ${is18PlusMode}`);
+}
 
-  const isUkrainian = (language === 'ua' || language === 'uk' || language === 'Ukrainian');
-  const tone = buildModeToneInstructions(is18PlusMode, sillyMode, language);
+/**
+ * Generates sanitized Hybrid SVG poster scene + badge metadata + Option A TTS script for the winning Round 3 pitch.
+ * Strictly optional and non-throwing: returns null if disabled, unavailable, or invalid.
+ * @param {object} highlight
+ * @param {{ theme?: string, language?: string, is18PlusMode?: boolean, sillyMode?: boolean, timeoutMs?: number }} [options]
+ */
+export async function generateFinalePosterArt(highlight, options = {}) {
+    if (!highlight || !isAiPosterEnabled()) return null;
+    const client = getAiClient();
+    if (!client) return null;
 
-  let prompt = await getPrompt(promptName, {
-      theme: sanitizeThemeForPrompt(theme),
-      toneInstruction: tone.finalRound,
-      numPrompts
-  }, language);
+    const language = options.language || 'en';
+    const isUkrainian = (language === 'ua' || language === 'uk' || language === 'Ukrainian');
+    const activeMode = normalizeFinaleMode(highlight.finaleMode);
+    const palette = POSTER_MODE_PALETTES[activeMode] || POSTER_MODE_PALETTES.movie;
+    const tone = buildModeToneInstructions(Boolean(options.is18PlusMode), Boolean(options.sillyMode), language);
 
-  if (Array.isArray(avoidPrompts) && avoidPrompts.length > 0) {
-      const compactAvoid = avoidPrompts.slice(-15).map(p => String(p).slice(0, 90)).join(' | ');
-      const avoidLabel = activeMode === 'product'
-          ? (isUkrainian ? 'ідеї товарів' : 'product concepts')
-          : (activeMode === 'news'
-              ? (isUkrainian ? 'новинні сюжети' : 'news stories')
-              : (isUkrainian ? 'ідеї фільмів' : 'movie prompts'));
-      prompt += isUkrainian
-          ? `\nНЕ повторюйте та не перефразовуйте ці попередні ${avoidLabel}: ${compactAvoid}`
-          : `\nDo NOT repeat or paraphrase these previously used ${avoidLabel}: ${compactAvoid}`;
-  }
+    try {
+        const prompt = await getPrompt('finalePoster', {
+            theme: sanitizeThemeForPrompt(options.theme || ''),
+            finaleMode: activeMode,
+            genre: String(highlight.genre || '').trim().slice(0, 80),
+            premise: String(highlight.premise || '').trim().slice(0, 200),
+            title: String(highlight.title || '').trim().slice(0, 120),
+            tagline: String(highlight.tagline || '').trim().slice(0, 180),
+            toneInstruction: tone.finalRound
+        }, language);
 
-  const timeoutPlayers = Number(options?.numPlayers) > 0 ? Number(options.numPlayers) : Math.max(4, numPrompts * 2);
-  const rawText = await generateContentWithFallback(prompt, {
-      responseSchema: buildFinalRoundResponseSchema(numPrompts),
-      systemInstruction: buildSystemInstruction(language),
-      temperature: 1.0,
-      timeoutMs: computeRoundRequestTimeoutMs(timeoutPlayers)
-  });
-  if (!rawText) return null;
+        const rawText = await generateContentWithFallback(prompt, {
+            responseSchema: FINALE_POSTER_RESPONSE_SCHEMA,
+            systemInstruction: buildSystemInstruction(language),
+            timeoutMs: options.timeoutMs || 12000,
+            maxRetries: 1
+        });
+        if (!rawText) return null;
 
-  const data = parseJsonResponse(rawText);
-  if (data && Array.isArray(data.finalPrompts)) {
-    const seen = new Set();
-    const cleaned = [];
-    for (const p of data.finalPrompts) {
-      const genre = typeof p?.genre === 'string' ? p.genre.trim() : '';
-      const premise = typeof p?.premise === 'string' ? p.premise.trim() : '';
-      if (!genre || !premise) continue;
-      const key = `${genre.toLowerCase()}:${premise.toLowerCase()}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      cleaned.push({ genre, premise });
+        const data = parseJsonResponse(rawText);
+        if (!data || typeof data !== 'object') return null;
+
+        const defaultStamp = activeMode === 'product'
+            ? (isUkrainian ? 'ХІТ ПРОДАЖІВ' : 'AS SEEN ON TV')
+            : (activeMode === 'news'
+                ? (isUkrainian ? 'НАЖИВО' : 'BREAKING LIVE')
+                : (isUkrainian ? 'ПРЕМʼЄРА' : 'CERTIFIED CHAOS'));
+
+        const defaultCritic = activeMode === 'product'
+            ? (isUkrainian ? '★☆☆☆☆ · Перевірений хаос' : '★☆☆☆☆ · Verified Chaos Buy')
+            : (activeMode === 'news'
+                ? (isUkrainian ? 'КАНАЛ 9 · ЕКСТРЕНЕ ВКЛЮЧЕННЯ' : 'CHANNEL 9 · LIVE WIRE')
+                : (isUkrainian ? '4.9★ · "Кінокритики у захваті"' : '4.9★ · "Utterly Unhinged Cinema"'));
+
+        return {
+            svgScene: sanitizePosterSvgScene(data.svgScene || '', activeMode),
+            stamp: String(data.stamp || defaultStamp).trim().slice(0, 28).toUpperCase() || defaultStamp,
+            critic: String(data.critic || defaultCritic).trim().slice(0, 64) || defaultCritic,
+            accent: sanitizeHexColor(data.accent, palette.accent),
+            secondary: sanitizeHexColor(data.secondary, palette.secondary),
+            ttsScript: String(data.ttsScript || '').trim().slice(0, 320),
+            isFallbackArt: false
+        };
+    } catch (error) {
+        console.warn("[Gemini] Optional finale poster generation failed:", error?.message || error);
+        return null;
     }
-    if (cleaned.length > 0) {
-      const uniqueGenreItems = [];
-      const seenGenres = new Set();
-      const duplicateGenreItems = [];
-      for (const item of cleaned) {
-        const gKey = item.genre.toLowerCase();
-        if (!seenGenres.has(gKey)) {
-          seenGenres.add(gKey);
-          uniqueGenreItems.push(item);
-        } else {
-          duplicateGenreItems.push(item);
+}
+
+/**
+ * Generates spoiler-free Spotlight roast cards and per-player post-podium AI MC notes.
+ * Strictly optional and non-throwing: returns null if disabled or unavailable.
+ * @param {object} matchContext
+ * @param {{ timeoutMs?: number }} [options]
+ */
+export async function generateMatchRoast(matchContext, options = {}) {
+    if (!matchContext || !isAiRoastEnabled()) return null;
+    const client = getAiClient();
+    if (!client) return null;
+
+    const language = matchContext.language || 'en';
+    const isUkrainian = (language === 'ua' || language === 'uk' || language === 'Ukrainian');
+    const tone = buildModeToneInstructions(Boolean(matchContext.is18PlusMode), Boolean(matchContext.sillyMode), language);
+
+    try {
+        const prompt = await getPrompt('matchRoast', {
+            theme: sanitizeThemeForPrompt(matchContext.theme || ''),
+            toneInstruction: tone.battlePrompts,
+            spotlightContext: String(matchContext.spotlightContext || '').slice(0, 1800),
+            playersContext: String(matchContext.playersContext || '').slice(0, 1800)
+        }, language);
+
+        const rawText = await generateContentWithFallback(prompt, {
+            responseSchema: MATCH_ROAST_RESPONSE_SCHEMA,
+            systemInstruction: buildSystemInstruction(language),
+            timeoutMs: options.timeoutMs || 12000,
+            maxRetries: 1
+        });
+        if (!rawText) return null;
+
+        const data = parseJsonResponse(rawText);
+        if (!data || !Array.isArray(data.spotlightCards) || data.spotlightCards.length === 0) {
+            return null;
         }
-      }
-      if (uniqueGenreItems.length >= numPrompts) {
-        console.log("Successfully generated final round data.");
-        return uniqueGenreItems;
-      }
-      const fallbackExtras = getFallbackFinalRoundPrompts(language, Math.max(numPrompts * 2, 10), avoidPrompts, activeMode);
-      for (const fb of fallbackExtras) {
-        if (uniqueGenreItems.length >= numPrompts) break;
-        const gKey = String(fb.genre || '').toLowerCase();
-        if (!seenGenres.has(gKey)) {
-          seenGenres.add(gKey);
-          uniqueGenreItems.push(fb);
+
+        const spotlightCards = data.spotlightCards
+            .slice(0, 2)
+            .map((card, idx) => ({
+                badge: String(card?.badge || (isUkrainian ? `ХАЙЛАЙТ #${idx + 1}` : `HIGHLIGHT #${idx + 1}`)).trim().slice(0, 36).toUpperCase(),
+                context: String(card?.context || (isUkrainian ? 'Підсумок гри' : 'Match Recap')).trim().slice(0, 40),
+                text: String(card?.text || '').trim().slice(0, 160)
+            }))
+            .filter(card => card.text.length > 0);
+
+        if (spotlightCards.length === 0) return null;
+
+        const byPlayerId = {};
+        if (Array.isArray(data.playerNotes)) {
+            for (const entry of data.playerNotes) {
+                const pid = String(entry?.playerId || '').trim();
+                const note = String(entry?.note || '').trim().slice(0, 150);
+                if (pid && note) {
+                    byPlayerId[pid] = note;
+                }
+            }
         }
-      }
-      const combined = [...uniqueGenreItems, ...duplicateGenreItems];
-      if (combined.length >= numPrompts) {
-        console.log("Successfully generated final round data.");
-        return combined.slice(0, numPrompts);
-      }
+
+        return { spotlightCards, byPlayerId };
+    } catch (error) {
+        console.warn("[Gemini] Optional match roast generation failed:", error?.message || error);
+        return null;
     }
-  }
-  console.error("Failed to get valid final round data from Gemini. Response:", rawText);
-  return null;
+}
+
+const TTS_PERSONA_BY_MODE = Object.freeze({
+    movie: {
+        voice: 'Algenib',
+        enStyle: 'Speak as a dramatic, gravelly 90s action movie trailer narrator pitching a chaotic comedy blockbuster with booming suspense.',
+        uaStyle: 'Говоріть як драматичний диктор трейлерів бойовиків 90-х: низький, епічний голос із комедійним пафосом. Виразно й природно українською.'
+    },
+    product: {
+        voice: 'Puck',
+        enStyle: 'Speak as a hyperactive, enthusiastic late-night TV infomercial pitchman trying way too hard to sell an absurd product.',
+        uaStyle: 'Говоріть як гіперактивний, надмірно захоплений ведучий нічного телемагазину, що втюхує безглуздий товар. Жваво й природно українською.'
+    },
+    news: {
+        voice: 'Charon',
+        enStyle: 'Speak as a deadpan, urgent live breaking-news TV anchor reporting a ridiculous emergency on air.',
+        uaStyle: 'Говоріть як незворушний, але терміновий диктор екстрених новин у прямому ефірі про абсурдну подію. Чітко й природно українською.'
+    }
+});
+
+function estimateWavDurationSeconds(buffer, fallbackWords = 18) {
+    try {
+        if (Buffer.isBuffer(buffer) && buffer.length >= 44 && buffer.toString('ascii', 0, 4) === 'RIFF') {
+            const byteRate = buffer.readUInt32LE(28);
+            let offset = 12;
+            while (offset + 8 <= buffer.length) {
+                const chunkId = buffer.toString('ascii', offset, offset + 4);
+                const chunkSize = buffer.readUInt32LE(offset + 4);
+                if (chunkId === 'data' && byteRate > 0) {
+                    return Math.max(1, Math.min(25, chunkSize / byteRate));
+                }
+                offset += 8 + chunkSize + (chunkSize % 2);
+            }
+            if (byteRate > 0) {
+                return Math.max(1, Math.min(25, (buffer.length - 44) / byteRate));
+            }
+        }
+    } catch {}
+    return Math.max(4, Math.min(14, Math.round((fallbackWords / 2.3) * 10) / 10));
+}
+
+/**
+ * Generates Option A Host TV TTS audio for the winning Round 3 pitch via Gemini 3.8 TTS (v1beta Interactions API).
+ * Tries `gemini-3.8-flash-tts` and falls back to `gemini-3.8-flash-lite-tts` on 429/503/errors.
+ * @param {string} ttsScript
+ * @param {{ finaleMode?: string, language?: string, timeoutMs?: number }} [options]
+ * @returns {Promise<{ buffer: Buffer, mimeType: string, voice: string, model: string, durationSec: number } | null>}
+ */
+export async function generateFinaleTtsAudio(ttsScript, options = {}) {
+    if (!isAiTtsEnabled()) return null;
+    const cleanScript = String(ttsScript || '')
+        .replace(/<\/(?:laugh|sigh|cough|breath|short pause)>/gi, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 340);
+    if (!cleanScript) return null;
+
+    const betaClient = getBetaAiClient();
+    if (!betaClient) return null;
+
+    const activeMode = normalizeFinaleMode(options.finaleMode);
+    const persona = TTS_PERSONA_BY_MODE[activeMode] || TTS_PERSONA_BY_MODE.movie;
+    const isUkrainian = (options.language === 'ua' || options.language === 'uk' || options.language === 'Ukrainian');
+    const style = isUkrainian ? persona.uaStyle : persona.enStyle;
+    const timeoutMs = options.timeoutMs || 10500;
+    const wordCount = cleanScript.split(/\s+/).filter(Boolean).length;
+
+    const candidateTtsModels = ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts'];
+    const now = Date.now();
+    const activeModels = candidateTtsModels.filter(m => (modelCooldownUntil.get(m) || 0) <= now);
+    const modelsToTry = activeModels.length > 0 ? activeModels : [candidateTtsModels[1]];
+
+    for (const ttsModel of modelsToTry) {
+        const controller = new AbortController();
+        let timeoutId = null;
+        try {
+            const timeoutPromise = new Promise((_, reject) => {
+                timeoutId = setTimeout(() => {
+                    controller.abort();
+                    reject(new Error(`Gemini TTS timed out after ${timeoutMs}ms`));
+                }, timeoutMs);
+            });
+
+            const requestPromise = betaClient.interactions.create({
+                model: ttsModel,
+                input: [{
+                    type: 'user_input',
+                    content: [{
+                        type: 'text',
+                        text: cleanScript,
+                        annotations: [{ type: 'speech_metadata', style }]
+                    }]
+                }],
+                response_format: { type: 'audio' },
+                generation_config: {
+                    speech_config: [{ voice: persona.voice }]
+                },
+                store: false
+            }, {
+                signal: controller.signal,
+                timeout_ms: timeoutMs
+            });
+
+            const interaction = await Promise.race([requestPromise, timeoutPromise]);
+            const audio = extractInteractionAudio(interaction);
+            if (audio?.data) {
+                const buffer = Buffer.from(audio.data, 'base64');
+                if (buffer.length > 44) {
+                    modelCooldownUntil.delete(ttsModel);
+                    return {
+                        buffer,
+                        mimeType: audio.mime_type || 'audio/wav',
+                        voice: persona.voice,
+                        model: ttsModel,
+                        durationSec: estimateWavDurationSeconds(buffer, wordCount)
+                    };
+                }
+            }
+        } catch (error) {
+            const msg = String(error?.message || error || '');
+            if (msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED')) {
+                setModelCooldown(ttsModel, MODEL_COOLDOWN_429_MS);
+            } else if (msg.includes('503') || msg.includes('timed out')) {
+                setModelCooldown(ttsModel, MODEL_COOLDOWN_503_MS);
+            }
+            console.warn(`[Gemini TTS] Failed on '${ttsModel}': ${msg.slice(0, 120)}`);
+        } finally {
+            if (timeoutId) clearTimeout(timeoutId);
+        }
+    }
+
+    return null;
 }

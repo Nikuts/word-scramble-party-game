@@ -17,6 +17,7 @@
     import HostArena from './host_game/HostArena.svelte';
     import HostVoting from './host_game/HostVoting.svelte';
     import HostReveal from './host_game/HostReveal.svelte';
+    import HostSpotlight from './host_game/HostSpotlight.svelte';
     import HostPodium from './host_game/HostPodium.svelte';
 
     let loadingMessage = '';
@@ -139,6 +140,7 @@
     }
 
     $: isResultsPhase = $gamePhase === 'results';
+    $: isSpotlightPhase = $gamePhase === 'finale_spotlight';
     $: isRevealPhase = $gamePhase === 'battle_result_reveal';
     $: isLoadingPhase = $gamePhase === 'generating_round' || $gamePhase === 'preparing_battles';
 </script>
@@ -196,15 +198,19 @@
                     size="sm"
                     showLabel={false}
                     hex={true}
-                    disableLowWarning={isRevealPhase}
+                    disableLowWarning={isRevealPhase || isSpotlightPhase}
                 />
             {/if}
         </svelte:fragment>
 
         <svelte:fragment slot="right-status">
             {#if isResultsPhase}
-                <span class="hidden sm:inline font-display text-xs sm:text-sm lg:text-base 2xl:text-lg text-secondary tracking-widest uppercase truncate">
+                <span class="hidden lg:inline font-display text-xs sm:text-sm lg:text-base 2xl:text-lg text-secondary tracking-widest uppercase truncate">
                     {$t.matchComplete || 'MATCH COMPLETE'}
+                </span>
+            {:else if isSpotlightPhase}
+                <span class="hidden lg:inline font-display text-xs sm:text-sm lg:text-base 2xl:text-lg text-secondary tracking-widest uppercase truncate">
+                    {$t.finaleSpotlightTitle || 'FINALE SPOTLIGHT'}
                 </span>
             {:else}
                 <span class="hidden sm:inline font-display text-xs sm:text-sm lg:text-base 2xl:text-lg text-emerald-400 tracking-widest uppercase truncate">
@@ -243,6 +249,9 @@
 
     {:else if isRevealPhase}
         <HostReveal animatedScores={$animatedScores} />
+
+    {:else if isSpotlightPhase}
+        <HostSpotlight />
 
     {:else if isResultsPhase}
         <HostPodium {displayedScores} />

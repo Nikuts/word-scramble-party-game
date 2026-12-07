@@ -26,6 +26,7 @@
         { id: 'player_battle_movie', label: '📱 Battle: Finale 2-Part', category: 'Player' },
         { id: 'player_voting', label: '📱 Voting (3-Way)', category: 'Player' },
         { id: 'player_reveal', label: '📱 Battle Winner Reveal', category: 'Player' },
+        { id: 'player_spotlight', label: '📱 Finale Spotlight Controller', category: 'Player' },
         { id: 'player_results', label: '📱 Player Final Results', category: 'Player' },
         { id: 'player_history', label: '📱 Battle History Recap', category: 'Player' },
         { id: 'host_lobby', label: '📺 Host Lobby (QR & Grid)', category: 'Host' },
@@ -34,6 +35,7 @@
         { id: 'host_answering', label: '📺 Host Battle Answering', category: 'Host' },
         { id: 'host_voting', label: '📺 Host Voting Brawl (3-Way)', category: 'Host' },
         { id: 'host_reveal', label: '📺 Host Reveal & Royalties', category: 'Host' },
+        { id: 'host_spotlight', label: '📺 Host Finale Spotlight (14s)', category: 'Host' },
         { id: 'host_podium', label: '📺 Host Winner Podium', category: 'Host' },
         { id: 'instructions', label: '📖 How to Play (Instructions)', category: 'Showcase' },
         { id: 'avatar_gallery', label: '🎨 Pixel Avatars Gallery', category: 'Showcase' }

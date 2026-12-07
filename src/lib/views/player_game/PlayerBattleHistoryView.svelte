@@ -3,6 +3,7 @@
     import { formatVotesLabel } from '../../../ui_text.js';
     import PixelAvatar from '../../shared/PixelAvatar.svelte';
     import ArcadeIcon from '../../shared/ArcadeIcon.svelte';
+    import FinalePosterCard from '../../shared/FinalePosterCard.svelte';
     import { getFinaleModeMeta } from '../../../../shared/finalRoundModes.js';
     import { formatBattleAnswerText, getWordAuthorHex } from '../../../../shared/textUtils.js';
 
@@ -10,6 +11,7 @@
     export let player = undefined;
 
     let savingImageId = null;
+    let savingPoster = false;
     let historyFilter = 'all'; // 'all' | 'mine'
 
     $: allHistory = Array.isArray(game?.battleHistory) ? game.battleHistory : [];
@@ -88,6 +90,28 @@
             savingImageId = null;
         }
     }
+
+    async function savePosterImage() {
+        if (savingPoster || !game?.finalePoster) return;
+        savingPoster = true;
+        try {
+            const { exportFinalePosterPng } = await import('../../battleRecapCanvas.js');
+            const outcome = await exportFinalePosterPng({
+                poster: game.finalePoster,
+                gameId: game.id || '',
+                dict: $t,
+                lang: $language
+            });
+            if (outcome === 'downloaded') {
+                showToast($t.posterSaved || 'Poster PNG ready!', { variant: 'success', duration: 2500 });
+            }
+        } catch (e) {
+            console.error("Failed to save poster image:", e);
+            showToast($t.saveError || "Sorry, could not save the image.", { variant: 'danger' });
+        } finally {
+            savingPoster = false;
+        }
+    }
 </script>
 
 <div class="w-full max-w-4xl mx-auto text-center flex-grow overflow-y-auto h-full px-3 sm:px-4 pb-12">
@@ -125,6 +149,29 @@
     </div>
 
     <div class="space-y-4 sm:space-y-5 pb-8">
+        {#if game?.finalePoster}
+            <div class="panel-arcade text-left !p-3 sm:!p-4 space-y-3" style="--neon-color: {game.finalePoster.accent || '#FF00A8'};">
+                <div class="flex items-center justify-between gap-2">
+                    <span class="font-display text-xs sm:text-sm uppercase tracking-wider text-amber-300">
+                        🏆 {$t.finalePosterHeroTitle || 'GRAND FINALE POSTER'}
+                    </span>
+                </div>
+                <FinalePosterCard poster={game.finalePoster} size="history" />
+                <div class="text-center">
+                    <button
+                        type="button"
+                        on:click={savePosterImage}
+                        disabled={savingPoster}
+                        data-testid="save-finale-poster-history-btn"
+                        class="btn-arcade text-xs sm:text-sm py-2 px-4"
+                        style="--btn-color: var(--color-primary);"
+                    >
+                        <span>📤 {savingPoster ? ($t.saving || 'Saving...') : ($t.saveSharePoster || 'SAVE / SHARE POSTER PNG')}</span>
+                    </button>
+                </div>
+            </div>
+        {/if}
+
         {#each filteredHistory as battle, idx (battle.id)}
             {@const winnerId = battle.winnerId}
             {@const isFinalRound = Boolean(battle.genre || battle.formatConfig?.formatType === 'multi_line')}

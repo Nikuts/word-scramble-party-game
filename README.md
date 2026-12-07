@@ -63,6 +63,10 @@ A real-time, local multiplayer word game for 3 to 14 players. The game leverages
       - **🎬 Movie Poster (`finalRound.txt`):** Movie Genre & 1-sentence premise → finalists craft a **Movie Title** + **Tagline**.
       - **📦 Cursed Product Pitch (`finalRoundProduct.txt`):** Infomercial/store category & flawed invention premise → finalists craft a **Product Name** + **1-Star Review**.
       - **📰 Breaking News Broadcast (`finalRoundNews.txt`):** Live TV news desk tag & chaotic incident → finalists craft a **Breaking Headline** + **Eyewitness Quote**.
+    - **Optional Pre-Podium Finale Spotlight (100% Free-Tier, Non-Blocking):** During the final Round 3 battle reveal, the server triggers non-blocking background generation (strictly isolated from core round error counters and auto-skipped cleanly if disabled or unavailable) for:
+      - **Hybrid Retro-Arcade SVG Finale Poster:** Selects the night's best Round 3 pitch via a spoiler-free 5-step tie-breaker cascade (`voted win > Round 3 points > vote share/raw votes > 2-part completeness > random tie-break`) and renders a server-sanitized SVG scene (`shared/posterUtils.js`) + arcade frame.
+      - **AI Comedy Roast (EN & UA):** Produces 2 spoiler-free TV highlight roast cards shown alongside the Finale Poster on the hands-free 14s `finale_spotlight` screen (`18s` in Slowpoke Mode), plus 1 private per-player AI MC note revealed post-Podium.
+      - **Host TV AI Announcer TTS (`Option A`):** Synthesizes an in-character voiceover pitching the Finale Poster (`gemini-3.8-flash-tts` → `gemini-3.8-flash-lite-tts` in Movie Trailer `Algenib`, Infomercial `Puck`, or Breaking News `Charon` personas), streamed from an ephemeral `GET /api/games/:gameId/audio/:clipId` endpoint while smoothly ducking background music via `musicManager.duck()`.
 - **One-Time +30s Time Boost Bonus (1 Per Game):**
     - Each player receives **1 strategic +30s Time Boost token per game** that can be activated during either the Question Phase or the Battle Answering Phase.
     - Activating the boost extends the server phase countdown by 30 seconds and broadcasts a room-wide alert and sound effect on the Host TV display. Tokens are strictly limited to one use per player across all 3 rounds and reset on game restart.
@@ -211,16 +215,20 @@ To add tactical depth and party chaos, players have access to **powerups** and *
 - **🌈 Variety Rainbow Bonus (+100 / +200 / +400 PTS):**
   - Awarded to any player whose voted or auto-won battle answer (`>= 1` vote) successfully weaves together non-stopword words authored by **3 or more distinct players** (**2 or more distinct other players** in 3-player games).
 
-### 5. Game End & Post-Game (Phase 3C Final Results)
-- **Split-Stage Host TV Presentation:**
+### 5. Game End & Post-Game (Finale Spotlight & Phase 3C Podium)
+- **Hands-Free Finale Spotlight Curtain (`finale_spotlight`, optional 14s / 18s Slowpoke):**
+  - Automatically appears before the Podium whenever optional post-game AI generation produces a Finale Poster or Roast cards (if `DISABLE_GEMINI_AI=1`, env flags are off, or AI fails, the phase is skipped straight to `results`).
+  - **Host TV Display (`HostSpotlight.svelte`):** Strictly hands-free (zero TV clicks/buttons) split-screen showcasing the Hybrid SVG Finale Poster on the left and 2 full, unclipped AI Comedy Roast cards on the right while playing the Host-only in-character TTS poster pitch.
+  - **Mobile Spotlight Controller (`PlayerSpotlightView.svelte`):** Displays the Finale Poster preview with live SVG Arcade reactions (`HYPE`, `LOL`, `POOP`, `KING`) and a Host-only `[⏭ SKIP TO PODIUM & RESULTS]` control (`skip-finale-spotlight`).
+- **Split-Stage Host TV Presentation (`HostPodium.svelte`):**
   - **Grand 3-Tier Olympic Podium (Left Stage):** 1st Place Gold Champion (with bouncing crown flourish), 2nd Place Silver Runner-Up, and 3rd Place Bronze Podium. Pedestal heights scale dynamically proportional to scores via fluid responsive sizing, maintaining the step hierarchy ($1\text{st} > 2\text{nd} > 3\text{rd}$) even if 3rd place finishes with 0 points. For 3-player matches, the podium centers symmetrically across the screen.
   - **Adaptive Leaderboard Roster (Right Stage):** For 4 to 14 players, displays non-podium players (#4 to #14) in compact horizontal rank pills (1-column for 4–6 players, 2-column grid for 7–14 players).
   - **Special Accolades Showcase (Bottom Stage):** Displays all earned match awards from the 14-accolade pool across the bottom strip — rendering a static balanced row when compact, a slow seamless horizontal marquee when 5+ accolades trigger, or static auto-paginated cards with dot indicators in **TV Low-Power Mode** without clipping Top-3 podium cards.
 - **Mobile Player Results View:**
-  - **Personal Hero Card:** Showcases the player's crisp pixel avatar, animated crown for champions, rank pill badge (`👑 1ST PLACE - CHAMPION!`, `🥈 2ND PLACE`, `🥉 3RD PLACE`, `🎮 #4 - PARTICIPANT`), and inline final score with glowing font.
+  - **Personal Hero Card & AI MC Note:** Showcases the player's crisp pixel avatar, animated crown for champions, rank pill badge (`👑 1ST PLACE - CHAMPION!`, `🥈 2ND PLACE`, `🥉 3RD PLACE`, `🎮 #4 - PARTICIPANT`), inline final score, and (when enabled) a private per-player **AI MC Note**.
   - **Personal Accolades & GG Banner:** Highlights any awards earned by the player (including shared awards on ties) with centered descriptions.
-  - **Role-Aware Controls:** The room Host receives dedicated `[🔄 PLAY AGAIN]` action controls, while non-host participants see a clean `Waiting for host to start a new game...` status.
-  - **Battle History & Reaction Controls:** Both host and participants can tap `[📜 VIEW BATTLE HISTORY]` to inspect and export Canvas-rendered match cards, or send the 4 SVG Arcade Reactions onto the main TV screen.
+  - **Finale Poster Modal & Battle History Pinned Poster:** Players can tap `[✨ FINALE POSTER]` on the results screen to open the Poster modal and export a high-DPI Canvas PNG (`renderFinalePosterCanvas`), or scroll to the pinned **Grand Finale Poster** at the top of `[📜 VIEW BATTLE HISTORY]`.
+  - **Role-Aware Controls & Live Reactions:** The room Host receives dedicated `[🔄 PLAY AGAIN]` action controls, non-host participants see `Waiting for host to start a new game...`, and all players can send the 4 SVG Arcade Reactions onto the main TV screen.
 
 ---
 
@@ -242,9 +250,13 @@ To add tactical depth and party chaos, players have access to **powerups** and *
       ```env
       GEMINI_API_KEY="YOUR_GEMINI_API_KEY"
       # or API_KEY="YOUR_GEMINI_API_KEY"
+      GEMINI_MODEL="gemini-4-hydrogen"
+      ENABLE_AI_ROAST=1
+      ENABLE_AI_POSTER=1
+      ENABLE_AI_TTS=1
       PORT=3000
       ```
-    - The server uses `gemini-3.8-flash` with graceful fallback to built-in content packs if an API key is not provided or if requests fail.
+    - The server uses `gemini-4-hydrogen` (with automatic fallbacks to `gemini-3.5-flash-lite` and `gemini-3.1-flash-lite`) via the `@google/genai >= 3.5.0` GA `v1` Interactions API (`store: false`), plus optional `v1beta` `gemini-3.8-flash-tts` / `gemini-3.8-flash-lite-tts` Host TV spotlight audio, falling back gracefully to built-in content packs if an API key is missing or requests fail.
 
 4.  **Install Dependencies:**
     - The first time you set up the project, or after pulling new changes, run:
@@ -297,14 +309,14 @@ This application is fully compatible with Google AI Studio's built-in hosting an
   - **Centralized State Management:** A central Svelte store (`src/stores.js`) manages the `gameState`, avatar confirmation state, and socket connection on the client-side.
 
 ### Modular Server & Shared Architecture
-- **Shared Core (`shared/`):** Shared constants, scoring tables, and timers (`shared/config.js`), finale mode definitions (`shared/finalRoundModes.js`), and canonical text tokenization/formatting/author-palette helpers (`shared/textUtils.js`) used by both Node backend services and the Svelte frontend.
+- **Shared Core (`shared/`):** Shared constants, scoring tables, and timers (`shared/config.js`), finale mode definitions (`shared/finalRoundModes.js`), SVG sanitizer and poster palettes (`shared/posterUtils.js`), and canonical text tokenization/formatting/author-palette helpers (`shared/textUtils.js`) used by both Node backend services and the Svelte frontend.
 - **Domain-Specific Socket Handlers (`game/handlers/`):** The Socket.IO communication layer is split into specialized sub-modules:
   - `validation.js`: Higher-order schema validation wrapper capturing socket and IO server contexts safely.
   - `lobbyHandlers.js`: Game creation, joining, configuration (themes, 18+ mode, silly mode, slowpoke mode), lobby inactivity timeouts, and lobby emoji reactions.
   - `connectionHandlers.js`: Disconnection recovery, stale-socket eviction, session reconnection, host reassignment timers, and room lifecycle teardowns.
-  - `gameplayHandlers.js`: Idempotent question answers, incremental draft synchronizations, tile-ID battle response submissions, and live voting by `optionId`.
+  - `gameplayHandlers.js`: Idempotent question answers, incremental draft synchronizations, tile-ID battle response submissions, live voting by `optionId`, and Host-only `skip-finale-spotlight`.
   - `game/handlers.js`: Clean single registration hub connecting event listeners to validated domain handlers.
-- **Modular Game Services (`game/services/`):** Split cleanly by concern across `gameService.js`, `roundService.js`, `timerService.js`, `battleService.js`, `pairingService.js`, `scoringService.js`, `wordBankEngine.js`, and `wordBankWorkerPool.js`.
+- **Modular Game Services (`game/services/`):** Split cleanly by concern across `gameService.js`, `roundService.js`, `timerService.js`, `battleService.js`, `finaleHighlightService.js`, `pairingService.js`, `scoringService.js`, `wordBankEngine.js`, and `wordBankWorkerPool.js`.
 
 ### Audio & Sound Architecture
 - **Web Audio API SoundEngine (`src/lib/utils.js`):** Audio playback is powered by a Web Audio API `AudioContext` and in-memory pre-decoded `AudioBuffer` pool.
@@ -322,7 +334,7 @@ This application is fully compatible with Google AI Studio's built-in hosting an
   - **Background Tab Freezing (`src/App.svelte` / `src/app.css`):** Listens to `visibilitychange` (`data-app-hidden="true"`) to automatically pause 60 FPS 3D canvas grid animations and CSS keyframes when the phone is locked or browser tab is hidden.
   - **Emoji Sprite Pool:** Floating reactions are capped at 20 concurrent elements on screen to prevent DOM bloat during party reaction bursts.
   - **Sync Image Decoding & Screen Wake Lock:** Character avatars in `PixelAvatar.svelte` use `loading="eager"` and `decoding="sync"` with explicit dimensions (`64x64`) to prevent layout jank or blank first-frame flashes, while `App.svelte` acquires `navigator.wakeLock` during active Host Display and Player Game views so devices stay awake during matches.
-- **AI Resilience & Response Repair (`geminiService.js`):** Retries transient HTTP (`503`, `429`, `500`) and transient socket/network errors with jittered backoff, strips trailing non-JSON prose safely, and tops up short AI batches from curated fallbacks so rounds never stall.
+- **AI Resilience, SVG Sanitization & Response Repair (`geminiService.js`, `shared/posterUtils.js`, `finaleHighlightService.js`):** Uses the GA `v1` Interactions API (`client.interactions.create` with `store: false` and `thinking_level`), retries transient HTTP (`503`, `429`, `500`) and socket/network errors with jittered backoff, cools down quota-exhausted models, strips trailing non-JSON prose safely, and strictly sanitizes AI-generated SVG scenes against XSS/scripts/external refs while keeping post-game Poster/Roast/TTS calls completely isolated from core round error counters and streaming optional Host TTS audio transiently via `GET /api/games/:gameId/audio/:clipId`.
 - **Automated Memory Lifecycle & Garbage Collection (`game/manager.js`):** Periodic 30-minute background sweep prunes disconnected rooms older than 2 hours and forgotten idle `'lobby'`/`'results'` rooms older than 4 hours, releasing memory and timers.
 - **High-Performance Word Bank Engine (`wordBankEngine.js` & `wordBankWorkerPool.js`):** Sub-millisecond in-process generation (<2ms) backed by a reusable `Worker` thread pool and automatic emergency fallback word-bank recovery on worker failure.
 - **Dynamic Code-Splitting & Debounced Draft Sync:** Lazy-loads `HostDisplay`, `PlayerGame`, `PlayerBattleHistoryView`, `MusicSynthesizer`, and HTML5 `<canvas>` recap export (`battleRecapCanvas.js`), excludes dev-only harness/sound-test bundles from production builds, and debounces both Phase 1 text drafts (200ms) and Phase 2 compact `tileIds` drafts (180ms) with immediate final-2s sending and unmount flushing.

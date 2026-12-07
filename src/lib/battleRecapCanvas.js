@@ -2,6 +2,7 @@
 import { TIMEOUT_ANSWER_PLACEHOLDER } from '../../shared/config.js';
 import { getFinaleModeMeta } from '../../shared/finalRoundModes.js';
 import { getWordAuthorHex } from '../../shared/textUtils.js';
+import { sanitizeHexColor, sanitizePosterSvgScene } from '../../shared/posterUtils.js';
 import { resolveAvatarSrc } from './utils.js';
 import { formatVotesLabel } from '../ui_text.js';
 
@@ -595,4 +596,225 @@ export async function renderBattleRecapCanvas({ battle, players = [], gameId = '
             fetch(dataUrl).then(r => r.blob()).then(resolve, reject);
         }
     });
+}
+
+function loadSvgArtworkImage(svgInnerMarkup) {
+    if (typeof Image === 'undefined' || typeof Blob === 'undefined' || typeof URL === 'undefined') {
+        return Promise.resolve(null);
+    }
+    const safeInner = sanitizePosterSvgScene(svgInnerMarkup);
+    const fullSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 190" width="640" height="380">${safeInner}</svg>`;
+    const blob = new Blob([fullSvg], { type: 'image/svg+xml;charset=utf-8' });
+    const objectUrl = URL.createObjectURL(blob);
+    return new Promise((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+            try { URL.revokeObjectURL(objectUrl); } catch {}
+            resolve(img);
+        };
+        img.onerror = () => {
+            try { URL.revokeObjectURL(objectUrl); } catch {}
+            resolve(null);
+        };
+        img.src = objectUrl;
+    });
+}
+
+/**
+ * Renders a standalone retro-arcade Finale Poster PNG card (900x1200 @ 1x logical -> crisp high-DPI).
+ * Uses sanitized SVG artwork + HTML5 Canvas typography and creator avatar.
+ */
+export async function renderFinalePosterCanvas(poster, { gameId = '', dict = {} } = {}) {
+    if (typeof document === 'undefined') {
+        throw new Error('Canvas export requires a browser environment');
+    }
+    if (!poster || typeof poster !== 'object') {
+        throw new Error('Poster data is required');
+    }
+
+    try {
+        await document.fonts?.ready;
+    } catch {}
+
+    const theme = readThemeColors();
+    const accent = sanitizeHexColor(poster.accent, theme.primary);
+    const secondary = sanitizeHexColor(poster.secondary, theme.secondary);
+    const [artworkImg, avatarImg] = await Promise.all([
+        loadSvgArtworkImage(poster.svgScene),
+        poster.creatorAvatar ? loadAvatarImage(resolveAvatarSrc(poster.creatorAvatar)) : Promise.resolve(null)
+    ]);
+
+    const cardWidth = 540;
+    const outerPad = 24;
+    const innerPad = 22;
+    const displayFontFamily = '"Russo One", system-ui, sans-serif';
+    const monoFontFamily = '"JetBrains Mono", ui-monospace, monospace';
+    const sansFontFamily = 'system-ui, -apple-system, sans-serif';
+
+    const measureCanvas = document.createElement('canvas');
+    const mctx = measureCanvas.getContext('2d');
+    const textMaxW = cardWidth - (outerPad + innerPad) * 2;
+    const titleFont = `900 28px ${displayFontFamily}`;
+    const tagFont = `600 17px ${sansFontFamily}`;
+    const titleLines = wrapPlainText(mctx, String(poster.title || ''), textMaxW, titleFont);
+    const tagLines = poster.tagline ? wrapPlainText(mctx, String(poster.tagline), textMaxW, tagFont) : [];
+
+    const artW = cardWidth - (outerPad + innerPad) * 2;
+    const artH = Math.round(artW * (190 / 320));
+    const cardHeight = Math.max(660, outerPad * 2 + 64 + artH + 28 + titleLines.length * 36 + tagLines.length * 25 + 96);
+
+    const scale = 2;
+    const canvas = document.createElement('canvas');
+    canvas.width = cardWidth * scale;
+    canvas.height = cardHeight * scale;
+    const ctx = canvas.getContext('2d');
+    ctx.scale(scale, scale);
+
+    ctx.fillStyle = '#090814';
+    ctx.fillRect(0, 0, cardWidth, cardHeight);
+
+    const panelX = 12;
+    const panelY = 12;
+    const panelW = cardWidth - 24;
+    const panelH = cardHeight - 24;
+
+    traceChamferRect(ctx, panelX, panelY, panelW, panelH, 16);
+    ctx.fillStyle = '#110f24';
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = accent;
+    ctx.stroke();
+
+    // Header row: Genre + Stamp pill
+    const headerX = outerPad + innerPad;
+    const headerY = outerPad + 22;
+    ctx.font = `700 13px ${monoFontFamily}`;
+    ctx.fillStyle = accent;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(poster.genre || 'FINALE').toUpperCase().slice(0, 28), headerX, headerY);
+
+    const stampText = String(poster.stamp || 'FINALE HIT').toUpperCase().slice(0, 22);
+    ctx.font = `800 12px ${monoFontFamily}`;
+    const stampW = Math.min(200, ctx.measureText(stampText).width + 20);
+    traceChamferRect(ctx, cardWidth - outerPad - innerPad - stampW, headerY - 13, stampW, 26, 4);
+    ctx.fillStyle = secondary;
+    ctx.fill();
+    ctx.fillStyle = '#090814';
+    ctx.textAlign = 'center';
+    ctx.fillText(stampText, cardWidth - outerPad - innerPad - stampW / 2, headerY);
+
+    // SVG Scene frame
+    const artX = headerX;
+    const artY = headerY + 24;
+    traceChamferRect(ctx, artX, artY, artW, artH, 8);
+    ctx.save();
+    ctx.clip();
+    ctx.fillStyle = '#090814';
+    ctx.fillRect(artX, artY, artW, artH);
+    if (artworkImg) {
+        ctx.drawImage(artworkImg, artX, artY, artW, artH);
+    }
+    ctx.restore();
+    traceChamferRect(ctx, artX, artY, artW, artH, 8);
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+    ctx.stroke();
+
+    // Title & Tagline
+    let textY = artY + artH + 34;
+    ctx.font = titleFont;
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (const line of titleLines) {
+        ctx.fillText(line, cardWidth / 2, textY);
+        textY += 36;
+    }
+
+    if (tagLines.length > 0) {
+        textY += 4;
+        ctx.font = tagFont;
+        ctx.fillStyle = '#cbd5e1';
+        for (const line of tagLines) {
+            ctx.fillText(line, cardWidth / 2, textY);
+            textY += 25;
+        }
+    }
+
+    // Divider & Footer attribution
+    const divY = cardHeight - outerPad - 64;
+    ctx.beginPath();
+    ctx.moveTo(headerX, divY);
+    ctx.lineTo(cardWidth - headerX, divY);
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = '#2e294e';
+    ctx.stroke();
+
+    const rowY = divY + 24;
+    if (avatarImg) {
+        ctx.drawImage(avatarImg, headerX, rowY - 14, 28, 28);
+    }
+    ctx.font = `700 14px ${displayFontFamily}`;
+    ctx.fillStyle = '#fcd34d';
+    ctx.textAlign = 'left';
+    ctx.fillText(String(poster.creatorName || '').slice(0, 22), headerX + (avatarImg ? 36 : 0), rowY);
+
+    ctx.font = `italic 600 12px ${monoFontFamily}`;
+    ctx.fillStyle = accent;
+    ctx.textAlign = 'right';
+    ctx.fillText(String(poster.critic || '').slice(0, 42), cardWidth - headerX, rowY);
+
+    ctx.font = `700 10px ${sansFontFamily}`;
+    ctx.fillStyle = '#64748b';
+    ctx.textAlign = 'center';
+    const appTag = String(dict.appName || 'WORD SCRAMBLE PARTY GAME').toUpperCase();
+    ctx.fillText(gameId ? `${appTag} // #${gameId}` : appTag, cardWidth / 2, cardHeight - outerPad - 8);
+
+    return new Promise((resolve, reject) => {
+        if (canvas.toBlob) {
+            canvas.toBlob(blob => {
+                if (blob) resolve(blob);
+                else reject(new Error('Failed to encode poster PNG blob'));
+            }, 'image/png');
+        } else {
+            const dataUrl = canvas.toDataURL('image/png');
+            fetch(dataUrl).then(r => r.blob()).then(resolve, reject);
+        }
+    });
+}
+
+/**
+ * Shared PNG share/download helper using Web Share API with object-URL download fallback.
+ * @returns {Promise<'shared'|'downloaded'|'aborted'>}
+ */
+export async function exportFinalePosterPng({ poster, gameId = '', dict = {}, lang = 'en' }) {
+    const blob = await renderFinalePosterCanvas(poster, { gameId, dict, lang });
+    const safeBattleId = String(poster?.battleId || 'finale').replace(/[^a-z0-9]/gi, '_');
+    const fileName = `finale-poster-${safeBattleId}.png`;
+
+    if (typeof navigator !== 'undefined' && navigator.canShare) {
+        try {
+            const file = new File([blob], fileName, { type: 'image/png' });
+            if (navigator.canShare({ files: [file] })) {
+                await navigator.share({
+                    files: [file],
+                    title: poster?.title || dict.finalePosterHeroTitle || dict.appName || 'Word Scramble Party Game',
+                    text: poster?.tagline || dict.appName || 'Word Scramble Party Game'
+                });
+                return 'shared';
+            }
+        } catch (shareErr) {
+            if (shareErr?.name === 'AbortError') return 'aborted';
+            console.warn('Web Share API failed for poster, falling back to download:', shareErr);
+        }
+    }
+
+    const objectUrl = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.download = fileName;
+    link.href = objectUrl;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+    return 'downloaded';
 }

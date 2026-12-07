@@ -417,12 +417,13 @@ export function initializeSocket() {
             newGameState.phase === 'get_ready' ||
             newGameState.phase === 'preparing_battles' ||
             newGameState.phase === 'battle_get_ready' ||
+            newGameState.phase === 'finale_spotlight' ||
             newGameState.phase === 'results'
         ) {
             clearConsumedPartialAnswers();
         }
 
-        if (previousPhase && newGameState.phase !== previousPhase && !['battle_voting', 'battle_result_reveal', 'results'].includes(newGameState.phase)) {
+        if (previousPhase && newGameState.phase !== previousPhase && !['battle_voting', 'battle_result_reveal', 'finale_spotlight', 'results'].includes(newGameState.phase)) {
             flyingEmojis.set([]);
         }
 

@@ -28,6 +28,7 @@ const SCREENS = [
     { id: 'host_question', name: 'Host Question Arena' },
     { id: 'host_voting', name: 'Host Voting Arena (3-Way Brawl)' },
     { id: 'host_reveal', name: 'Host Reveal & Royalties' },
+    { id: 'host_spotlight', name: 'Host Finale Spotlight (Hands-Free)' },
     { id: 'host_podium', name: 'Host Winner Podium & Accolades' }
 ];
 
@@ -129,6 +130,11 @@ test.describe('Host Screen Viewport Bounds & Tablet/Mobile Usability Audit', () 
                             const optionCards = page.locator('[data-testid="voting-option-card"]');
                             const cardCount = await optionCards.count();
                             expect(cardCount).toBeGreaterThanOrEqual(2);
+                        }
+
+                        if (screen.id === 'host_spotlight') {
+                            const buttons = page.locator('main button');
+                            expect(await buttons.count(), 'Host TV Spotlight must remain 100% hands-free with zero buttons in main').toBe(0);
                         }
 
                         if (screen.id === 'host_podium') {

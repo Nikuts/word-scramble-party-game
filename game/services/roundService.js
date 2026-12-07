@@ -197,7 +197,7 @@ export async function startNextRound(io, game) {
     game.currentRound++;
     console.log(`[Game ${game.id}] Starting Round ${game.currentRound}`);
     if (game.currentRound > QUESTIONS_PER_ROUND.length) {
-        gameService.endGame(io, game);
+        await gameService.finishMatchAndStartSpotlightOrResults(io, game);
         return;
     }
 

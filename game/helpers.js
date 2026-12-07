@@ -417,6 +417,10 @@ export function getSanitizedGameState(game, viewer = { role: 'hostDisplay' }, pr
         ? precomputed.remainingTime
         : computeRemainingTimerSeconds(game);
 
+    const isPlayerViewer = viewer?.role === 'player' && Boolean(viewer.playerId);
+    const isHostDisplayViewer = viewer?.role === 'hostDisplay';
+    const showPosterPhase = game.phase === 'finale_spotlight' || game.phase === 'results';
+
     // Explicitly build the state object that will be sent to clients.
     const sanitizedGame = {
         id: game.id,
@@ -447,6 +451,21 @@ export function getSanitizedGameState(game, viewer = { role: 'hostDisplay' }, pr
         battleSchedule: sanitizeBattleScheduleForViewer(game, viewer, precomputed),
         battleHistory: precomputed?.battleHistory ?? sanitizeBattleHistoryForViewer(game),
         superlatives: game.superlatives || null,
+        finalePoster: showPosterPhase ? (game.finalePoster || null) : null,
+        finaleSpotlightDuration: game.phase === 'finale_spotlight' ? (game.finaleSpotlightDuration || 14) : null,
+        spotlightRoasts: game.phase === 'finale_spotlight' ? (game.matchRoast?.spotlightCards || []) : [],
+        personalRoast: (game.phase === 'results' && isPlayerViewer)
+            ? (game.matchRoast?.byPlayerId?.[viewer.playerId] || null)
+            : null,
+        finaleTts: (game.phase === 'finale_spotlight' && isHostDisplayViewer && game.finaleTtsAudio?.clipId)
+            ? {
+                clipId: game.finaleTtsAudio.clipId,
+                url: `/api/games/${game.id}/audio/${game.finaleTtsAudio.clipId}`,
+                voice: game.finaleTtsAudio.voice,
+                model: game.finaleTtsAudio.model,
+                durationSec: game.finaleTtsAudio.durationSec
+            }
+            : null,
     };
 
     return sanitizedGame;

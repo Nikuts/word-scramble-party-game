@@ -4,6 +4,7 @@ import * as helpers from '../helpers.js';
 import * as timerService from './timerService.js';
 import * as manager from '../manager.js';
 import * as roundService from './roundService.js';
+import { startFinaleBonusGeneration } from './finaleHighlightService.js';
 import {
     generateWordBanks,
     generateWordBanksWithWorker,
@@ -282,6 +283,14 @@ export function processVoteAndStartReveal(io, game, isAutoWin = false) {
     const currentBattle = game.battleSchedule[game.currentVotingBattleIndex];
     if (currentBattle) {
         calculateBattlePoints(game, currentBattle);
+    }
+
+    const isFinalRound = game.currentRound === QUESTIONS_PER_ROUND.length;
+    const isLastBattle = Array.isArray(game.battleSchedule)
+        && game.battleSchedule.length > 0
+        && game.currentVotingBattleIndex === game.battleSchedule.length - 1;
+    if (isFinalRound && isLastBattle) {
+        startFinaleBonusGeneration(game);
     }
 
     const competitorCount = currentBattle?.competitors?.length || 2;

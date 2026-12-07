@@ -19,6 +19,7 @@
         MOCK_WORD_BANK_UA,
         MOCK_SUPERLATIVES_OBJECT,
         MOCK_ACTIVE_BATTLE_REVEAL,
+        getMockFinaleSpotlightData,
         createMockGameState
     } from './mockData.js';
 
@@ -32,12 +33,16 @@
     import Instructions from '../views/Instructions.svelte';
     import ArcadeToastContainer from '../shared/ArcadeToastContainer.svelte';
 
+    function isHostScreen(screen) {
+        return String(screen || '').startsWith('host_');
+    }
+
     // URL Query Params parser
     const KNOWN_SCREENS = new Set([
         'player_lobby', 'player_avatar', 'player_question', 'player_battle_get_ready', 'player_battle_single',
-        'player_battle_movie', 'player_voting', 'player_reveal', 'player_results',
+        'player_battle_movie', 'player_voting', 'player_reveal', 'player_spotlight', 'player_results',
         'player_history', 'host_lobby', 'host_get_ready', 'host_question', 'host_game_question',
-        'host_answering', 'host_voting', 'host_reveal', 'host_podium',
+        'host_answering', 'host_voting', 'host_reveal', 'host_spotlight', 'host_podium',
         'instructions', 'avatar_gallery'
     ]);
     const urlParams = new URLSearchParams(typeof window !== 'undefined' ? window.location.search : '');
@@ -46,14 +51,14 @@
     let playerCount = parseInt(urlParams.get('players')) || 6;
     let playerIndex = parseInt(urlParams.get('pIndex')) || 0;
     let language = urlParams.get('lang') || 'en';
-    let viewport = urlParams.get('viewport') || (activeScreen.startsWith('host_') ? 'full' : 'mobile');
+    let viewport = urlParams.get('viewport') || (isHostScreen(activeScreen) ? 'full' : 'mobile');
     let hideToolbar = urlParams.get('hideToolbar') === '1' || urlParams.get('hideToolbar') === 'true';
     let isGeneratingThemes = urlParams.get('generatingThemes') === '1';
     let mockColorTheme = urlParams.get('colorTheme') || 'arcade';
     let forceCompetitors = parseInt(urlParams.get('competitors')) || 0;
     const rawFinaleMode = urlParams.get('finaleMode');
     let finaleMode = ['movie', 'product', 'news'].includes(rawFinaleMode) ? rawFinaleMode : 'movie';
-    let forceFinale = urlParams.get('final') === '1' || rawFinaleMode !== null || activeScreen === 'player_battle_movie' || activeScreen === 'player_battle_get_ready' || activeScreen === 'host_get_ready';
+    let forceFinale = urlParams.get('final') === '1' || rawFinaleMode !== null || activeScreen === 'player_battle_movie' || activeScreen === 'player_battle_get_ready' || activeScreen === 'host_get_ready' || activeScreen.includes('spotlight');
 
     let tileCount = parseInt(urlParams.get('tiles')) || 35;
     let isTvMode = urlParams.get('tvMode') === '1' || urlParams.get('tvMode') === 'true';
@@ -84,7 +89,7 @@
     function setupMockStores() {
         appLanguage.set(language);
         tvMode.set(isTvMode);
-        isHostDisplay.set(activeScreen.startsWith('host_'));
+        isHostDisplay.set(isHostScreen(activeScreen));
         showBattleHistory.set(activeScreen === 'player_history');
         if (typeof document !== 'undefined') {
             document.body.dataset.theme = mockColorTheme;
@@ -104,7 +109,7 @@
         const pickedPlayer = selectedPlayers[playerIndex] || selectedPlayers[0];
         const activePlayer = {
             ...pickedPlayer,
-            isHost: activeScreen.startsWith('host_') || Boolean(pickedPlayer?.isHost),
+            isHost: isHostScreen(activeScreen) || Boolean(pickedPlayer?.isHost),
             isReady: true,
             isConnected: true,
             score: pickedPlayer?.score ?? 2800,
@@ -272,9 +277,10 @@
         else if (activeScreen === 'host_answering' || activeScreen === 'player_battle_single' || activeScreen === 'player_battle_movie') phase = 'battle_answering';
         else if (activeScreen === 'host_voting' || activeScreen === 'player_voting' || activeScreen.includes('voting')) phase = 'battle_voting';
         else if (activeScreen === 'host_reveal' || activeScreen === 'player_reveal' || activeScreen.includes('reveal')) phase = 'battle_result_reveal';
-        else if (activeScreen.includes('results') || activeScreen.includes('podium') || activeScreen === 'host_podium' || activeScreen === 'player_history') phase = 'results';
+        else if (activeScreen === 'host_spotlight' || activeScreen === 'player_spotlight') phase = 'finale_spotlight';
+        else if (activeScreen.includes('results') || activeScreen === 'host_podium' || activeScreen === 'player_history') phase = 'results';
 
-        const useFinaleBattle = activeScreen === 'player_battle_movie' || (forceFinale && activeScreen !== 'player_battle_single');
+        const useFinaleBattle = activeScreen === 'player_battle_movie' || activeScreen.includes('spotlight') || (forceFinale && activeScreen !== 'player_battle_single');
         let currentBattle = useFinaleBattle ? finaleBattle : singleBattle;
         if (activeScreen === 'host_reveal' || activeScreen === 'player_reveal' || activeScreen === 'player_history') {
             if (useFinaleBattle) {
@@ -427,7 +433,8 @@
         const champId = topSorted[0]?.id || 'p1';
         const secondId = topSorted[1]?.id || 'p2';
         const thirdId = topSorted[2]?.id || 'p3';
-        const isResultsMock = activeScreen === 'host_podium' || activeScreen === 'player_results';
+        const isResultsMock = activeScreen === 'host_podium' || activeScreen === 'player_results' || activeScreen === 'player_history' || activeScreen.includes('spotlight');
+        const finaleSpotlightMock = getMockFinaleSpotlightData(finaleMode, language, selectedPlayers);
         const mockBattleHistory = isResultsMock
             ? [
                 {
@@ -497,7 +504,7 @@
             theme: isGeneratingThemes ? '' : (isUkrainian ? 'Звичайні речі, епічні передісторії' : 'Everyday Objects, Epic Backstories'),
             isGeneratingThemes,
             ...(isGeneratingThemes ? { preGeneratedThemes: { en: [], uk: [] } } : {}),
-            currentRound: (useFinaleBattle || activeScreen === 'host_get_ready' || activeScreen === 'player_battle_get_ready' || activeScreen.includes('podium')) ? 3 : 1,
+            currentRound: (useFinaleBattle || activeScreen === 'host_get_ready' || activeScreen === 'player_battle_get_ready' || activeScreen.includes('podium') || activeScreen.includes('spotlight')) ? 3 : 1,
             finalRoundMode: finaleMode,
             battleSchedule: isResultsMock ? [] : [currentBattle],
             battleHistory: mockBattleHistory,
@@ -505,7 +512,11 @@
             currentBattleIndex: 0,
             activeBattle: currentBattle,
             superlatives: MOCK_SUPERLATIVES_OBJECT,
-            phaseTimer: activeScreen.includes('question') ? 80 : (activeScreen.includes('voting') ? 30 : 65),
+            finalePoster: isResultsMock ? finaleSpotlightMock.finalePoster : null,
+            finaleSpotlightDuration: 14,
+            spotlightRoasts: phase === 'finale_spotlight' ? finaleSpotlightMock.spotlightRoasts : [],
+            personalRoast: phase === 'results' ? finaleSpotlightMock.personalRoast : null,
+            phaseTimer: phase === 'finale_spotlight' ? 14 : (activeScreen.includes('question') ? 80 : (activeScreen.includes('voting') ? 30 : 65)),
             playerAnswers
         }));
     }
@@ -643,7 +654,7 @@
 
     function handleScreenChange(e) {
         activeScreen = e.detail;
-        if (activeScreen.startsWith('host_')) {
+        if (isHostScreen(activeScreen)) {
             viewport = 'full';
         } else if (viewport === 'full') {
             viewport = 'mobile';
