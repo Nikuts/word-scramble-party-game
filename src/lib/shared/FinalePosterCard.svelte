@@ -1,14 +1,25 @@
 <!-- src/lib/shared/FinalePosterCard.svelte -->
 <script>
     import PixelAvatar from './PixelAvatar.svelte';
-    import { sanitizeHexColor, sanitizePosterSvgScene } from '../../../shared/posterUtils.js';
+    import {
+        getFallbackPosterImageUrl,
+        sanitizeHexColor,
+        selectFallbackPosterArtId
+    } from '../../../shared/posterUtils.js';
 
     export let poster;
     export let size = 'tv'; // 'tv' | 'mobile' | 'modal' | 'history'
 
+    let imgLoadFailed = false;
+    let lastImageUrl = '';
+
     $: accent = sanitizeHexColor(poster?.accent, '#FF00A8');
     $: secondary = sanitizeHexColor(poster?.secondary, '#00CFFD');
-    $: safeSvgScene = sanitizePosterSvgScene(poster?.svgScene || '', poster?.finaleMode || 'movie');
+    $: posterImgSrc = poster?.imageUrl || getFallbackPosterImageUrl(selectFallbackPosterArtId(poster || {}));
+    $: if (posterImgSrc !== lastImageUrl) {
+        lastImageUrl = posterImgSrc;
+        imgLoadFailed = false;
+    }
     $: isCompact = size === 'mobile' || size === 'modal';
     $: isTv = size === 'tv';
 </script>
@@ -25,13 +36,22 @@
             </span>
         </div>
 
-        <div class="cut-sm overflow-hidden border border-white/15 bg-[#05040b]">
-            <svg
-                viewBox="0 0 320 190"
-                class="w-full {isTv ? 'max-h-[210px] xl:max-h-[250px] 2xl:max-h-[320px]' : (size === 'mobile' ? 'max-h-[160px]' : '')} block"
-                preserveAspectRatio="xMidYMid slice"
-                xmlns="http://www.w3.org/2000/svg"
-            >{@html safeSvgScene}</svg>
+        <div class="cut-sm overflow-hidden border border-white/15 bg-[#05040b] w-full aspect-[4/3] {isTv ? 'max-h-[235px] xl:max-h-[275px] 2xl:max-h-[340px]' : (size === 'mobile' ? 'max-h-[210px]' : '')}">
+            {#if !imgLoadFailed}
+                <img
+                    src={posterImgSrc}
+                    alt={poster.title || 'Finale Poster'}
+                    crossorigin="anonymous"
+                    class="w-full h-full object-cover object-center block"
+                    loading="eager"
+                    decoding="async"
+                    on:error={() => { imgLoadFailed = true; }}
+                />
+            {:else}
+                <div class="w-full h-full flex items-center justify-center" style="background: radial-gradient(circle at 50% 45%, {accent}44, #090814 75%);">
+                    <span class="font-display text-xl uppercase tracking-widest text-white/40">{poster.finaleMode || 'FINALE'}</span>
+                </div>
+            {/if}
         </div>
 
         <div class="text-center space-y-0.5 sm:space-y-1">

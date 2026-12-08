@@ -154,8 +154,10 @@ export const deleteGame = (gameId) => {
         }
         game.finaleTtsAudio = null;
         game.finalePoster = null;
+        game.finalePosterImage = null;
         game.matchRoast = null;
         game.finaleBonusPromise = null;
+        game.commitPendingSpotlightFallback = null;
         delete games[gameId];
     }
 };

@@ -5,10 +5,11 @@ import { fileURLToPath } from 'url';
 import { normalizeFinaleMode } from './shared/finalRoundModes.js';
 import { FALLBACK_CONTENT, getFallbackFinalRoundPrompts } from './game/fallback/index.js';
 import {
-    POSTER_MODE_PALETTES,
-    getFallbackPosterSvgScene,
-    sanitizeHexColor,
-    sanitizePosterSvgScene
+    buildDeterministicPosterImagePrompt,
+    getDefaultPosterCopy,
+    getFallbackPosterIdsForMode,
+    resolveFallbackPosterArtId,
+    sanitizeHexColor
 } from './shared/posterUtils.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -307,23 +308,15 @@ export function buildFinalRoundResponseSchema(numPrompts) {
     };
 }
 
-export const FINALE_POSTER_RESPONSE_SCHEMA = {
-    type: 'object',
-    properties: {
-        svgScene: { type: 'string' },
-        stamp: { type: 'string' },
-        critic: { type: 'string' },
-        accent: { type: 'string' },
-        secondary: { type: 'string' },
-        ttsScript: { type: 'string' }
-    },
-    required: ['svgScene', 'stamp', 'critic', 'accent', 'secondary', 'ttsScript']
-};
+export function buildMatchRoastResponseSchema(includePosterMeta = false, allowedFallbackIds = [], includeRoast = true) {
+    const schema = {
+        type: 'object',
+        properties: {},
+        required: []
+    };
 
-export const MATCH_ROAST_RESPONSE_SCHEMA = {
-    type: 'object',
-    properties: {
-        spotlightCards: {
+    if (includeRoast) {
+        schema.properties.spotlightCards = {
             type: 'array',
             minItems: 2,
             maxItems: 2,
@@ -336,8 +329,8 @@ export const MATCH_ROAST_RESPONSE_SCHEMA = {
                 },
                 required: ['badge', 'context', 'text']
             }
-        },
-        playerNotes: {
+        };
+        schema.properties.playerNotes = {
             type: 'array',
             minItems: 1,
             items: {
@@ -348,10 +341,34 @@ export const MATCH_ROAST_RESPONSE_SCHEMA = {
                 },
                 required: ['playerId', 'note']
             }
-        }
-    },
-    required: ['spotlightCards', 'playerNotes']
-};
+        };
+        schema.required.push('spotlightCards', 'playerNotes');
+    }
+
+    if (includePosterMeta) {
+        const fallbackProp = Array.isArray(allowedFallbackIds) && allowedFallbackIds.length > 0
+            ? { type: 'string', enum: [...allowedFallbackIds] }
+            : { type: 'string' };
+        schema.properties.posterMeta = {
+            type: 'object',
+            properties: {
+                imagePrompt: { type: 'string' },
+                fallbackArtId: fallbackProp,
+                stamp: { type: 'string' },
+                critic: { type: 'string' },
+                accent: { type: 'string' },
+                secondary: { type: 'string' },
+                ttsScript: { type: 'string' }
+            },
+            required: ['imagePrompt', 'fallbackArtId', 'stamp', 'critic', 'accent', 'secondary', 'ttsScript']
+        };
+        schema.required.push('posterMeta');
+    }
+
+    return schema;
+}
+
+export const MATCH_ROAST_RESPONSE_SCHEMA = buildMatchRoastResponseSchema(false);
 
 /**
  * Wraps a user/game theme as quoted data and strips control characters to mitigate prompt injection.
@@ -1027,97 +1044,60 @@ export async function generateFinalRoundData(theme, language, numPrompts, is18Pl
     return null;
 }
 
-/**
- * Generates sanitized Hybrid SVG poster scene + badge metadata + Option A TTS script for the winning Round 3 pitch.
- * Strictly optional and non-throwing: returns null if disabled, unavailable, or invalid.
- * @param {object} highlight
- * @param {{ theme?: string, language?: string, is18PlusMode?: boolean, sillyMode?: boolean, timeoutMs?: number }} [options]
- */
-export async function generateFinalePosterArt(highlight, options = {}) {
-    if (!highlight || !isAiPosterEnabled()) return null;
-    const client = getAiClient();
-    if (!client) return null;
-
-    const language = options.language || 'en';
+function buildPosterPromptContext(highlight, language = 'en') {
     const isUkrainian = (language === 'ua' || language === 'uk' || language === 'Ukrainian');
-    const activeMode = normalizeFinaleMode(highlight.finaleMode);
-    const palette = POSTER_MODE_PALETTES[activeMode] || POSTER_MODE_PALETTES.movie;
-    const tone = buildModeToneInstructions(Boolean(options.is18PlusMode), Boolean(options.sillyMode), language);
-
-    try {
-        const prompt = await getPrompt('finalePoster', {
-            theme: sanitizeThemeForPrompt(options.theme || ''),
-            finaleMode: activeMode,
-            genre: String(highlight.genre || '').trim().slice(0, 80),
-            premise: String(highlight.premise || '').trim().slice(0, 200),
-            title: String(highlight.title || '').trim().slice(0, 120),
-            tagline: String(highlight.tagline || '').trim().slice(0, 180),
-            toneInstruction: tone.finalRound
-        }, language);
-
-        const rawText = await generateContentWithFallback(prompt, {
-            responseSchema: FINALE_POSTER_RESPONSE_SCHEMA,
-            systemInstruction: buildSystemInstruction(language),
-            timeoutMs: options.timeoutMs || 12000,
-            maxRetries: 1
-        });
-        if (!rawText) return null;
-
-        const data = parseJsonResponse(rawText);
-        if (!data || typeof data !== 'object') return null;
-
-        const defaultStamp = activeMode === 'product'
-            ? (isUkrainian ? 'ХІТ ПРОДАЖІВ' : 'AS SEEN ON TV')
-            : (activeMode === 'news'
-                ? (isUkrainian ? 'НАЖИВО' : 'BREAKING LIVE')
-                : (isUkrainian ? 'ПРЕМʼЄРА' : 'CERTIFIED CHAOS'));
-
-        const defaultCritic = activeMode === 'product'
-            ? (isUkrainian ? '★☆☆☆☆ · Перевірений хаос' : '★☆☆☆☆ · Verified Chaos Buy')
-            : (activeMode === 'news'
-                ? (isUkrainian ? 'КАНАЛ 9 · ЕКСТРЕНЕ ВКЛЮЧЕННЯ' : 'CHANNEL 9 · LIVE WIRE')
-                : (isUkrainian ? '4.9★ · "Кінокритики у захваті"' : '4.9★ · "Utterly Unhinged Cinema"'));
-
-        return {
-            svgScene: sanitizePosterSvgScene(data.svgScene || '', activeMode),
-            stamp: String(data.stamp || defaultStamp).trim().slice(0, 28).toUpperCase() || defaultStamp,
-            critic: String(data.critic || defaultCritic).trim().slice(0, 64) || defaultCritic,
-            accent: sanitizeHexColor(data.accent, palette.accent),
-            secondary: sanitizeHexColor(data.secondary, palette.secondary),
-            ttsScript: String(data.ttsScript || '').trim().slice(0, 320),
-            isFallbackArt: false
-        };
-    } catch (error) {
-        console.warn("[Gemini] Optional finale poster generation failed:", error?.message || error);
-        return null;
+    if (!highlight) {
+        return isUkrainian
+            ? 'КОНТЕКСТ ПОСТЕРА ФІНАЛУ: Немає (не додавайте posterMeta).'
+            : 'FINALE POSTER CONTEXT: None (omit posterMeta).';
     }
+    const activeMode = normalizeFinaleMode(highlight.finaleMode);
+    const allowedIds = getFallbackPosterIdsForMode(activeMode);
+    const clean = (v, max) => String(v || '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, max);
+    return [
+        isUkrainian ? 'КОНТЕКСТ ПОСТЕРА ФІНАЛУ:' : 'FINALE POSTER CONTEXT:',
+        `- finaleMode: ${activeMode}`,
+        `- genre: ${clean(highlight.genre, 80)}`,
+        `- premise: ${clean(highlight.premise, 200)}`,
+        `- title: ${clean(highlight.title, 120)}`,
+        `- tagline: ${clean(highlight.tagline, 180)}`,
+        `- ${isUkrainian ? 'Дозволені значення fallbackArtId' : 'Allowed fallbackArtId values'}: ${allowedIds.join(', ')}`
+    ].join('\n');
 }
 
 /**
- * Generates spoiler-free Spotlight roast cards and per-player post-podium AI MC notes.
- * Strictly optional and non-throwing: returns null if disabled or unavailable.
+ * Generates spoiler-free Spotlight roast cards, per-player post-podium AI MC notes,
+ * and (when highlight is passed) Finale Poster visual prompt + fallback ID + Option A TTS script
+ * in a single Gemini API call. Strictly optional and non-throwing.
  * @param {object} matchContext
- * @param {{ timeoutMs?: number }} [options]
+ * @param {{ highlight?: object | null, timeoutMs?: number }} [options]
  */
 export async function generateMatchRoast(matchContext, options = {}) {
-    if (!matchContext || !isAiRoastEnabled()) return null;
+    const wantRoast = isAiRoastEnabled();
+    const highlight = options?.highlight || null;
+    const wantPosterMeta = Boolean(highlight && isAiPosterEnabled());
+    if (!matchContext || (!wantRoast && !wantPosterMeta)) return null;
+
     const client = getAiClient();
     if (!client) return null;
 
     const language = matchContext.language || 'en';
     const isUkrainian = (language === 'ua' || language === 'uk' || language === 'Ukrainian');
     const tone = buildModeToneInstructions(Boolean(matchContext.is18PlusMode), Boolean(matchContext.sillyMode), language);
+    const activeMode = highlight ? normalizeFinaleMode(highlight.finaleMode) : 'movie';
+    const allowedFallbackIds = wantPosterMeta ? getFallbackPosterIdsForMode(activeMode) : [];
 
     try {
         const prompt = await getPrompt('matchRoast', {
             theme: sanitizeThemeForPrompt(matchContext.theme || ''),
             toneInstruction: tone.battlePrompts,
             spotlightContext: String(matchContext.spotlightContext || '').slice(0, 1800),
-            playersContext: String(matchContext.playersContext || '').slice(0, 1800)
+            playersContext: String(matchContext.playersContext || '').slice(0, 1800),
+            posterContext: buildPosterPromptContext(wantPosterMeta ? highlight : null, language)
         }, language);
 
         const rawText = await generateContentWithFallback(prompt, {
-            responseSchema: MATCH_ROAST_RESPONSE_SCHEMA,
+            responseSchema: buildMatchRoastResponseSchema(wantPosterMeta, allowedFallbackIds, wantRoast),
             systemInstruction: buildSystemInstruction(language),
             timeoutMs: options.timeoutMs || 12000,
             maxRetries: 1
@@ -1125,11 +1105,11 @@ export async function generateMatchRoast(matchContext, options = {}) {
         if (!rawText) return null;
 
         const data = parseJsonResponse(rawText);
-        if (!data || !Array.isArray(data.spotlightCards) || data.spotlightCards.length === 0) {
+        if (!data || typeof data !== 'object') {
             return null;
         }
 
-        const spotlightCards = data.spotlightCards
+        const spotlightCards = (Array.isArray(data.spotlightCards) ? data.spotlightCards : [])
             .slice(0, 2)
             .map((card, idx) => ({
                 badge: String(card?.badge || (isUkrainian ? `ХАЙЛАЙТ #${idx + 1}` : `HIGHLIGHT #${idx + 1}`)).trim().slice(0, 36).toUpperCase(),
@@ -1137,8 +1117,6 @@ export async function generateMatchRoast(matchContext, options = {}) {
                 text: String(card?.text || '').trim().slice(0, 160)
             }))
             .filter(card => card.text.length > 0);
-
-        if (spotlightCards.length === 0) return null;
 
         const byPlayerId = {};
         if (Array.isArray(data.playerNotes)) {
@@ -1151,10 +1129,120 @@ export async function generateMatchRoast(matchContext, options = {}) {
             }
         }
 
-        return { spotlightCards, byPlayerId };
+        let posterMeta = null;
+        if (wantPosterMeta && data.posterMeta && typeof data.posterMeta === 'object') {
+            const defaults = getDefaultPosterCopy(activeMode, language);
+            const rawImagePrompt = String(data.posterMeta.imagePrompt || '')
+                .replace(/[\r\n\t]+/g, ' ')
+                .trim()
+                .slice(0, 240);
+            posterMeta = {
+                imagePrompt: rawImagePrompt || buildDeterministicPosterImagePrompt(highlight),
+                fallbackArtId: resolveFallbackPosterArtId(data.posterMeta.fallbackArtId, highlight),
+                stamp: String(data.posterMeta.stamp || defaults.stamp).trim().slice(0, 28).toUpperCase() || defaults.stamp,
+                critic: String(data.posterMeta.critic || defaults.critic).trim().slice(0, 64) || defaults.critic,
+                accent: sanitizeHexColor(data.posterMeta.accent, defaults.accent),
+                secondary: sanitizeHexColor(data.posterMeta.secondary, defaults.secondary),
+                ttsScript: String(data.posterMeta.ttsScript || '').trim().slice(0, 320)
+            };
+        }
+
+        if (spotlightCards.length === 0 && !posterMeta) {
+            return null;
+        }
+
+        return { spotlightCards, byPlayerId, posterMeta };
     } catch (error) {
         console.warn("[Gemini] Optional match roast generation failed:", error?.message || error);
         return null;
+    }
+}
+
+/**
+ * Checks whether Cloudflare Workers AI poster image generation is enabled and configured.
+ * @returns {boolean}
+ */
+export function isCloudflarePosterConfigured() {
+    if (!isAiPosterEnabled()) return false;
+    return Boolean(
+        String(process.env.CLOUDFLARE_ACCOUNT_ID || '').trim()
+        && String(process.env.CLOUDFLARE_API_TOKEN || '').trim()
+    );
+}
+
+/**
+ * Generates raster Finale Poster artwork via Cloudflare Workers AI (`@cf/black-forest-labs/flux-1-schnell`).
+ * Non-throwing and optional: returns `{ buffer, mimeType }` or `null` on missing config, quota, or timeout.
+ * @param {string} imagePrompt
+ * @param {{ timeoutMs?: number }} [options]
+ * @returns {Promise<{ buffer: Buffer, mimeType: string } | null>}
+ */
+export async function generateCloudflarePosterImage(imagePrompt, options = {}) {
+    if (!isCloudflarePosterConfigured()) return null;
+
+    const cleanPrompt = String(imagePrompt || '')
+        .replace(/[\r\n\t]+/g, ' ')
+        .trim()
+        .slice(0, 1000);
+    if (!cleanPrompt) return null;
+
+    const accountId = String(process.env.CLOUDFLARE_ACCOUNT_ID || '').trim();
+    const apiToken = String(process.env.CLOUDFLARE_API_TOKEN || '').trim();
+    const model = String(process.env.CLOUDFLARE_IMAGE_MODEL || '').trim() || '@cf/black-forest-labs/flux-1-schnell';
+    const timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : 12000;
+    const url = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/run/${model}`;
+
+    const controller = new AbortController();
+    const timerId = setTimeout(() => controller.abort(), timeoutMs);
+
+    try {
+        const resp = await fetch(url, {
+            method: 'POST',
+            headers: {
+                Authorization: `Bearer ${apiToken}`,
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+                prompt: cleanPrompt,
+                steps: 4
+            }),
+            signal: controller.signal
+        });
+
+        if (!resp.ok) {
+            console.warn(`[Cloudflare] Flux poster generation HTTP ${resp.status}`);
+            return null;
+        }
+
+        const contentType = String(resp.headers?.get?.('content-type') || '').toLowerCase();
+        if (contentType.startsWith('image/')) {
+            const arrayBuf = await resp.arrayBuffer();
+            const buffer = Buffer.from(arrayBuf);
+            if (buffer.length < 512) return null;
+            return {
+                buffer,
+                mimeType: contentType.split(';')[0].trim() || 'image/jpeg'
+            };
+        }
+
+        const payload = await resp.json();
+        const b64 = payload?.result?.image;
+        if (typeof b64 !== 'string' || b64.length < 256) return null;
+
+        const cleanB64 = b64.replace(/^data:image\/\w+;base64,/, '');
+        const buffer = Buffer.from(cleanB64, 'base64');
+        if (buffer.length < 512) return null;
+
+        return {
+            buffer,
+            mimeType: 'image/jpeg'
+        };
+    } catch (error) {
+        const msg = error?.name === 'AbortError' ? `Timed out after ${timeoutMs}ms` : (error?.message || error);
+        console.warn('[Cloudflare] Optional Flux poster generation failed:', msg);
+        return null;
+    } finally {
+        clearTimeout(timerId);
     }
 }
 

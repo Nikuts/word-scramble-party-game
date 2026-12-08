@@ -166,6 +166,8 @@ export async function handleCreateGame(io, socket, { language, tvMode = false, m
         playerAnswers: {},
         preGeneratedThemes: { en: [], uk: [] },
         finalePoster: null,
+        finalePosterImage: null,
+        lastFallbackPosterArtByMode: {},
         matchRoast: null,
         finaleTtsAudio: null,
         finaleBonusPromise: null,

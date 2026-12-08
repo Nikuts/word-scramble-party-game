@@ -2,7 +2,11 @@
 import { TIMEOUT_ANSWER_PLACEHOLDER } from '../../shared/config.js';
 import { getFinaleModeMeta } from '../../shared/finalRoundModes.js';
 import { getWordAuthorHex } from '../../shared/textUtils.js';
-import { sanitizeHexColor, sanitizePosterSvgScene } from '../../shared/posterUtils.js';
+import {
+    getFallbackPosterImageUrl,
+    sanitizeHexColor,
+    selectFallbackPosterArtId
+} from '../../shared/posterUtils.js';
 import { resolveAvatarSrc } from './utils.js';
 import { formatVotesLabel } from '../ui_text.js';
 
@@ -598,31 +602,42 @@ export async function renderBattleRecapCanvas({ battle, players = [], gameId = '
     });
 }
 
-function loadSvgArtworkImage(svgInnerMarkup) {
-    if (typeof Image === 'undefined' || typeof Blob === 'undefined' || typeof URL === 'undefined') {
+function loadRasterArtworkImage(src) {
+    if (typeof Image === 'undefined' || !src) {
         return Promise.resolve(null);
     }
-    const safeInner = sanitizePosterSvgScene(svgInnerMarkup);
-    const fullSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 190" width="640" height="380">${safeInner}</svg>`;
-    const blob = new Blob([fullSvg], { type: 'image/svg+xml;charset=utf-8' });
-    const objectUrl = URL.createObjectURL(blob);
     return new Promise((resolve) => {
         const img = new Image();
-        img.onload = () => {
-            try { URL.revokeObjectURL(objectUrl); } catch {}
-            resolve(img);
-        };
-        img.onerror = () => {
-            try { URL.revokeObjectURL(objectUrl); } catch {}
-            resolve(null);
-        };
-        img.src = objectUrl;
+        img.crossOrigin = 'anonymous';
+        img.onload = () => resolve(img);
+        img.onerror = () => resolve(null);
+        img.src = src;
     });
 }
 
+function drawImageCover(ctx, img, dx, dy, dWidth, dHeight) {
+    const iw = img.naturalWidth || img.width || dWidth;
+    const ih = img.naturalHeight || img.height || dHeight;
+    if (!iw || !ih) return;
+    const targetRatio = dWidth / dHeight;
+    const srcRatio = iw / ih;
+    let sx = 0;
+    let sy = 0;
+    let sw = iw;
+    let sh = ih;
+    if (srcRatio > targetRatio) {
+        sw = ih * targetRatio;
+        sx = (iw - sw) / 2;
+    } else if (srcRatio < targetRatio) {
+        sh = iw / targetRatio;
+        sy = (ih - sh) / 2;
+    }
+    ctx.drawImage(img, sx, sy, sw, sh, dx, dy, dWidth, dHeight);
+}
+
 /**
- * Renders a standalone retro-arcade Finale Poster PNG card (900x1200 @ 1x logical -> crisp high-DPI).
- * Uses sanitized SVG artwork + HTML5 Canvas typography and creator avatar.
+ * Renders a standalone retro-arcade Finale Poster PNG card (1080px-wide @ 2x -> crisp high-DPI).
+ * Uses raster poster artwork (Cloudflare Flux or curated .webp fallback) + HTML5 Canvas typography and creator avatar.
  */
 export async function renderFinalePosterCanvas(poster, { gameId = '', dict = {} } = {}) {
     if (typeof document === 'undefined') {
@@ -639,8 +654,9 @@ export async function renderFinalePosterCanvas(poster, { gameId = '', dict = {} 
     const theme = readThemeColors();
     const accent = sanitizeHexColor(poster.accent, theme.primary);
     const secondary = sanitizeHexColor(poster.secondary, theme.secondary);
+    const artSrc = poster.imageUrl || getFallbackPosterImageUrl(selectFallbackPosterArtId(poster));
     const [artworkImg, avatarImg] = await Promise.all([
-        loadSvgArtworkImage(poster.svgScene),
+        loadRasterArtworkImage(artSrc),
         poster.creatorAvatar ? loadAvatarImage(resolveAvatarSrc(poster.creatorAvatar)) : Promise.resolve(null)
     ]);
 
@@ -660,8 +676,8 @@ export async function renderFinalePosterCanvas(poster, { gameId = '', dict = {} 
     const tagLines = poster.tagline ? wrapPlainText(mctx, String(poster.tagline), textMaxW, tagFont) : [];
 
     const artW = cardWidth - (outerPad + innerPad) * 2;
-    const artH = Math.round(artW * (190 / 320));
-    const cardHeight = Math.max(660, outerPad * 2 + 64 + artH + 28 + titleLines.length * 36 + tagLines.length * 25 + 96);
+    const artH = Math.round(artW * (3 / 4));
+    const cardHeight = Math.max(700, outerPad * 2 + 64 + artH + 28 + titleLines.length * 36 + tagLines.length * 25 + 96);
 
     const scale = 2;
     const canvas = document.createElement('canvas');
@@ -704,7 +720,7 @@ export async function renderFinalePosterCanvas(poster, { gameId = '', dict = {} 
     ctx.textAlign = 'center';
     ctx.fillText(stampText, cardWidth - outerPad - innerPad - stampW / 2, headerY);
 
-    // SVG Scene frame
+    // Poster Artwork frame (4:3 cover crop)
     const artX = headerX;
     const artY = headerY + 24;
     traceChamferRect(ctx, artX, artY, artW, artH, 8);
@@ -713,7 +729,7 @@ export async function renderFinalePosterCanvas(poster, { gameId = '', dict = {} 
     ctx.fillStyle = '#090814';
     ctx.fillRect(artX, artY, artW, artH);
     if (artworkImg) {
-        ctx.drawImage(artworkImg, artX, artY, artW, artH);
+        drawImageCover(ctx, artworkImg, artX, artY, artW, artH);
     }
     ctx.restore();
     traceChamferRect(ctx, artX, artY, artW, artH, 8);

@@ -394,13 +394,12 @@ export async function finishMatchAndStartSpotlightOrResults(io, game) {
     timerService.clearPhaseTimer(game);
     archiveCompletedBattleSchedule(game);
 
-    const hasReadyContentNow = Boolean(game.finalePoster || (game.matchRoast?.spotlightCards?.length > 0));
-    if (!hasReadyContentNow && game.finaleBonusPromise) {
+    if (game.finaleBonusPromise) {
         const expectedInstanceId = game.gameInstanceId || 1;
         try {
             await Promise.race([
                 game.finaleBonusPromise,
-                new Promise(resolve => setTimeout(resolve, 1200))
+                new Promise(resolve => setTimeout(resolve, 2500))
             ]);
         } catch {}
         if (
@@ -411,6 +410,12 @@ export async function finishMatchAndStartSpotlightOrResults(io, game) {
             game.phase === 'lobby'
         ) {
             return;
+        }
+        if (game.finaleBonusPromise && typeof game.commitPendingSpotlightFallback === 'function') {
+            try {
+                game.commitPendingSpotlightFallback();
+            } catch {}
+            game.commitPendingSpotlightFallback = null;
         }
     }
 
@@ -448,6 +453,8 @@ export function endGame(io, game) {
     game.reserveQuestions = {};
     game.partialAnswers = {};
     game.preGeneratedFallbackWords = [];
+    game.finaleTtsAudio = null;
+    game.commitPendingSpotlightFallback = null;
 }
 
 export function resetGameForRestart(game) {
@@ -482,6 +489,7 @@ export function resetGameForRestart(game) {
     const preservedUsedFinalPrompts = capHistory([...new Set(game.usedFinalPrompts || [])]);
     const preservedLastFinalRoundMode = game.lastFinalRoundMode || null;
     const preservedUsedFinalRoundModes = [...new Set(game.usedFinalRoundModes || [])];
+    const preservedLastFallbackPosterArtByMode = { ...(game.lastFallbackPosterArtByMode || {}) };
     const nextGameInstanceId = (game.gameInstanceId || 1) + 1;
 
     Object.assign(game, {
@@ -508,6 +516,7 @@ export function resetGameForRestart(game) {
         finalRoundModeCommitted: null,
         lastFinalRoundMode: preservedLastFinalRoundMode,
         usedFinalRoundModes: preservedUsedFinalRoundModes,
+        lastFallbackPosterArtByMode: preservedLastFallbackPosterArtByMode,
         phaseEndTime: null,
         phaseStartTime: null,
         phaseInitialDuration: null,
@@ -531,9 +540,11 @@ export function resetGameForRestart(game) {
         prefetchedFinalRoundMode: null,
         prefetchedFinalRoundPromise: null,
         finalePoster: null,
+        finalePosterImage: null,
         matchRoast: null,
         finaleTtsAudio: null,
         finaleBonusPromise: null,
+        commitPendingSpotlightFallback: null,
         finaleBonusStartedForInstance: null,
         finaleSpotlightDuration: null,
         currentVotingBattleIndex: 0,

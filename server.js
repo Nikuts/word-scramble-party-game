@@ -80,6 +80,24 @@ app.get('/api/games/:gameId/audio/:clipId', (req, res) => {
     return res.end(ttsAudio.buffer);
 });
 
+// Ephemeral Cloudflare Workers AI Finale Poster image stream (never cached or embedded in Socket.IO state)
+app.get('/api/games/:gameId/poster/:clipId', (req, res) => {
+    const gameId = String(req.params.gameId || '').toUpperCase();
+    const clipId = String(req.params.clipId || '');
+    if (!/^[A-Z0-9]{4,8}$/.test(gameId) || !/^[a-f0-9]{16,32}$/.test(clipId)) {
+        return res.status(404).end();
+    }
+    const game = getGame(gameId);
+    const posterImg = game?.finalePosterImage;
+    if (!posterImg || posterImg.clipId !== clipId || !Buffer.isBuffer(posterImg.buffer)) {
+        return res.status(404).end();
+    }
+    res.setHeader('Content-Type', posterImg.mimeType || 'image/jpeg');
+    res.setHeader('Cache-Control', 'private, max-age=3600, immutable');
+    res.setHeader('Content-Length', String(posterImg.buffer.length));
+    return res.end(posterImg.buffer);
+});
+
 const PORT = process.env.PORT || 3000;
 const viteCacheDir = Number(PORT) === 3000
     ? 'node_modules/.vite'

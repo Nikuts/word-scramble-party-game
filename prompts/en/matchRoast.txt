@@ -7,9 +7,18 @@ ${spotlightContext}
 PLAYERS FOR PRIVATE POST-PODIUM NOTES:
 ${playersContext}
 
+${posterContext}
+
 Return strictly valid JSON:
 1. `spotlightCards`: EXACTLY 2 punchy, laugh-out-loud TV roast/highlight cards about funny jokes, vote swings, or match accolades from this game WITHOUT spoiling the #1 overall champion or final scores. Each card has:
    - `badge`: 2–4 uppercase words (e.g., "BIGGEST CHAOS MOVE", "CROWD PSYCHOLOGY")
    - `context`: 2–4 short words referencing the prompt/award (e.g., "Round 2 · Clean Sweep")
    - `text`: 1–2 crisp sentences (max 135 characters) — MUST fit cleanly without truncation!
 2. `playerNotes`: An array with ONE object `{ playerId, note }` for EVERY playerId listed above (1 cheeky, playful 1-sentence roast/hype note referencing their rank, score, or accolades, max 120 characters). Never be cruel; keep it friend-group playful.
+3. `posterMeta` (REQUIRED whenever FINALE POSTER CONTEXT is provided above; omit if it says None):
+   - `imagePrompt`: 1 vivid sentence in ENGLISH (max 210 characters) describing retro-arcade / synthwave key art illustrating the winning Round 3 pitch visually. STRICTLY NO text, NO letters, NO words, NO logos, NO watermarks!
+   - `fallbackArtId`: Pick the single best-matching ID ONLY from the 4 allowed IDs listed in FINALE POSTER CONTEXT.
+   - `stamp`: 1–3 uppercase punchy retro words fitting the mode (e.g., "BLOCKBUSTER HIT", "AS SEEN ON TV", "BREAKING LIVE").
+   - `critic`: 3–6 words of funny critic/channel flavor text (e.g., "4.9★ · "Utterly Unhinged Cinema"" or "★☆☆☆☆ · Verified Chaos Purchase").
+   - `accent` & `secondary`: two vivid `#RRGGBB` hex colors that look crisp on `#090814`.
+   - `ttsScript`: 14–24 spoken words in-character reading ONLY the winning Round 3 creation aloud (90s Movie Trailer hype for `movie`, hyperactive Infomercial pitch for `product`, or urgent TV News Anchor bulletin for `news`). Do NOT mention any player names or final scores. Optionally include at most one `<laugh>` or `<sigh>` tag if it lands a joke cleanly.

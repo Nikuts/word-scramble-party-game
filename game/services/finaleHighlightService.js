@@ -4,12 +4,19 @@ import { calculateGameSuperlatives } from './gameService.js';
 import { TIMEOUT_ANSWER_PLACEHOLDER } from '../../shared/config.js';
 import { normalizeFinaleMode } from '../../shared/finalRoundModes.js';
 import {
-    generateFinalePosterArt,
+    buildDeterministicPosterImagePrompt,
+    getDefaultPosterCopy,
+    getFallbackPosterImageUrl,
+    resolveFallbackPosterArtId
+} from '../../shared/posterUtils.js';
+import {
+    generateCloudflarePosterImage,
     generateMatchRoast,
     generateFinaleTtsAudio,
     isAiPosterEnabled,
     isAiRoastEnabled,
-    isAiTtsEnabled
+    isAiTtsEnabled,
+    isCloudflarePosterConfigured
 } from '../../geminiService.js';
 
 function getBattleVoteStats(battle) {
@@ -239,66 +246,121 @@ export function startFinaleBonusGeneration(game) {
     game.finaleBonusStartedForInstance = expectedInstanceId;
     const highlight = wantPoster ? selectFinalePosterHighlight(game) : null;
     const superlatives = game.superlatives || calculateGameSuperlatives(game);
-    const roastSummary = wantRoast ? buildMatchRoastSummary(game, superlatives) : null;
+    const roastSummary = (wantRoast || highlight) ? buildMatchRoastSummary(game, superlatives) : null;
 
     const isStillValid = () => {
         const current = manager.getGame(game.id);
-        return current === game && (game.gameInstanceId || 1) === expectedInstanceId && game.phase !== 'lobby';
+        return current === game
+            && (game.gameInstanceId || 1) === expectedInstanceId
+            && !['lobby', 'finale_spotlight', 'results'].includes(game.phase);
+    };
+
+    const buildFinalePosterPayload = (posterMeta, defaults, imageUrl, isFallbackArt) => ({
+        battleId: highlight.battleId,
+        finaleMode: highlight.finaleMode,
+        genre: highlight.genre,
+        premise: highlight.premise,
+        title: highlight.title,
+        tagline: highlight.tagline,
+        creatorId: highlight.creatorId,
+        creatorName: highlight.creatorName,
+        creatorAvatar: highlight.creatorAvatar,
+        imageUrl,
+        isFallbackArt,
+        stamp: posterMeta?.stamp || defaults.stamp,
+        critic: posterMeta?.critic || defaults.critic,
+        accent: posterMeta?.accent || defaults.accent,
+        secondary: posterMeta?.secondary || defaults.secondary
+    });
+
+    const commitSmartWebpPoster = (posterMeta) => {
+        const defaults = getDefaultPosterCopy(highlight.finaleMode, game.language);
+        game.finalePosterImage = null;
+        game.lastFallbackPosterArtByMode = game.lastFallbackPosterArtByMode || {};
+        const lastUsedArtId = game.lastFallbackPosterArtByMode[highlight.finaleMode] || null;
+        const artId = resolveFallbackPosterArtId(posterMeta?.fallbackArtId, highlight, lastUsedArtId);
+        game.lastFallbackPosterArtByMode[highlight.finaleMode] = artId;
+        game.finalePoster = buildFinalePosterPayload(posterMeta, defaults, getFallbackPosterImageUrl(artId), true);
     };
 
     const promise = (async () => {
         try {
-            const [posterSettled, roastSettled] = await Promise.allSettled([
-                highlight
-                    ? generateFinalePosterArt(highlight, {
-                        theme: game.theme,
-                        language: game.language,
-                        is18PlusMode: game.is18PlusMode,
-                        sillyMode: game.sillyMode
-                    })
-                    : Promise.resolve(null),
-                roastSummary
-                    ? generateMatchRoast(roastSummary)
-                    : Promise.resolve(null)
-            ]);
+            const roastResult = roastSummary
+                ? await generateMatchRoast(roastSummary, { highlight })
+                : null;
 
             if (!isStillValid()) return;
 
-            const posterArt = posterSettled.status === 'fulfilled' ? posterSettled.value : null;
-            const roastResult = roastSettled.status === 'fulfilled' ? roastSettled.value : null;
+            const pendingRoast = (wantRoast && roastResult?.spotlightCards?.length > 0)
+                ? {
+                    spotlightCards: roastResult.spotlightCards,
+                    byPlayerId: roastResult.byPlayerId || {}
+                }
+                : null;
 
-            if (highlight && posterArt) {
-                game.finalePoster = {
-                    battleId: highlight.battleId,
-                    finaleMode: highlight.finaleMode,
-                    genre: highlight.genre,
-                    premise: highlight.premise,
-                    title: highlight.title,
-                    tagline: highlight.tagline,
-                    creatorId: highlight.creatorId,
-                    creatorName: highlight.creatorName,
-                    creatorAvatar: highlight.creatorAvatar,
-                    svgScene: posterArt.svgScene,
-                    stamp: posterArt.stamp,
-                    critic: posterArt.critic,
-                    accent: posterArt.accent,
-                    secondary: posterArt.secondary
-                };
-            }
+            if (wantPoster && highlight) {
+                const posterMeta = roastResult?.posterMeta || null;
+                const geminiPosterOk = Boolean(posterMeta);
+                const cfConfigured = isCloudflarePosterConfigured();
+                const imagePrompt = posterMeta?.imagePrompt || buildDeterministicPosterImagePrompt(highlight);
+                const ttsScript = posterMeta?.ttsScript || buildFallbackTtsScript(highlight, game.language);
 
-            if (roastResult) {
-                game.matchRoast = roastResult;
-            }
+                if (pendingRoast || geminiPosterOk) {
+                    game.commitPendingSpotlightFallback = () => {
+                        if (!isStillValid()) return;
+                        if (pendingRoast && !game.matchRoast) {
+                            game.matchRoast = pendingRoast;
+                        }
+                        if (geminiPosterOk && !game.finalePoster) {
+                            commitSmartWebpPoster(posterMeta);
+                        }
+                    };
+                }
 
-            // Option A TTS: Pitch ONLY the Finale Poster in character
-            if (wantTts && highlight && posterArt) {
-                const ttsScript = posterArt.ttsScript || buildFallbackTtsScript(highlight, game.language);
-                if (ttsScript) {
-                    const tts = await generateFinaleTtsAudio(ttsScript, {
-                        finaleMode: highlight.finaleMode,
-                        language: game.language
-                    });
-                    if (tts && isStillValid()) {
+                const [cfSettled, ttsSettled] = await Promise.allSettled([
+                    cfConfigured
+                        ? generateCloudflarePosterImage(imagePrompt)
+                        : Promise.resolve(null),
+                    (wantTts && ttsScript && (geminiPosterOk || cfConfigured))
+                        ? generateFinaleTtsAudio(ttsScript, {
+                            finaleMode: highlight.finaleMode,
+                            language: game.language
+                        })
+                        : Promise.resolve(null)
+                ]);
+
+                if (!isStillValid()) return;
+                game.commitPendingSpotlightFallback = null;
+
+                if (pendingRoast) {
+                    game.matchRoast = pendingRoast;
+                }
+
+                const cfImage = cfSettled.status === 'fulfilled' ? cfSettled.value : null;
+                const tts = ttsSettled.status === 'fulfilled' ? ttsSettled.value : null;
+
+                // If both Gemini and Cloudflare fail during a live match, do not fabricate a fallback poster
+                // so finishMatchAndStartSpotlightOrResults skips finale_spotlight cleanly.
+                if (geminiPosterOk || cfImage?.buffer) {
+                    if (cfImage?.buffer) {
+                        const defaults = getDefaultPosterCopy(highlight.finaleMode, game.language);
+                        const clipId = crypto.randomBytes(12).toString('hex');
+                        game.finalePosterImage = {
+                            clipId,
+                            buffer: cfImage.buffer,
+                            mimeType: cfImage.mimeType || 'image/jpeg'
+                        };
+                        game.finalePoster = buildFinalePosterPayload(
+                            posterMeta,
+                            defaults,
+                            `/api/games/${game.id}/poster/${clipId}`,
+                            false
+                        );
+                    } else {
+                        commitSmartWebpPoster(posterMeta);
+                    }
+
+                    if (tts?.buffer) {
                         game.finaleTtsAudio = {
                             clipId: crypto.randomBytes(12).toString('hex'),
                             buffer: tts.buffer,
@@ -309,10 +371,13 @@ export function startFinaleBonusGeneration(game) {
                         };
                     }
                 }
+            } else if (pendingRoast) {
+                game.matchRoast = pendingRoast;
             }
         } catch (err) {
             console.warn(`[Game ${game.id}] Optional finale bonus generation failed cleanly:`, err?.message || err);
         } finally {
+            game.commitPendingSpotlightFallback = null;
             if (game.finaleBonusPromise === promise) {
                 game.finaleBonusPromise = null;
             }

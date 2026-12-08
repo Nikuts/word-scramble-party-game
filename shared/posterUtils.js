@@ -1,41 +1,113 @@
 /**
- * @file Shared SVG sanitization and deterministic retro-arcade poster theme helpers.
+ * @file Shared Finale Poster catalog, 2-tier smart fallback selector, and retro-arcade palette helpers.
  */
 
-const ALLOWED_SVG_TAGS = new Set([
-    'g', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'path',
-    'defs', 'lineargradient', 'radialgradient', 'stop'
-]);
-
-const CANONICAL_TAG_NAMES = {
-    lineargradient: 'linearGradient',
-    radialgradient: 'radialGradient'
-};
-
-const ALLOWED_SVG_ATTRS = new Set([
-    'id', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'r', 'rx', 'ry',
-    'width', 'height', 'd', 'points', 'fill', 'stroke', 'stroke-width',
-    'stroke-linecap', 'stroke-linejoin', 'stroke-dasharray', 'opacity',
-    'fill-opacity', 'stroke-opacity', 'transform', 'offset', 'stop-color',
-    'stop-opacity', 'gradientunits', 'gradienttransform'
-]);
-
-const CANONICAL_ATTR_NAMES = {
-    gradientunits: 'gradientUnits',
-    gradienttransform: 'gradientTransform'
-};
-
-const SELF_CLOSING_SVG_TAGS = new Set([
-    'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'path', 'stop'
-]);
-
-const DANGEROUS_URL_REGEX = /(?:javascript:|data:|vbscript:|https?:|file:|\/\/)/i;
-const SAFE_LOCAL_URL_REGEX = /^url\(\s*#[A-Za-z0-9_-]+\s*\)$/i;
+import { normalizeFinaleMode } from './finalRoundModes.js';
 
 export const POSTER_MODE_PALETTES = Object.freeze({
     movie: { accent: '#FF00A8', secondary: '#00CFFD' },
     product: { accent: '#FACC15', secondary: '#FF2A85' },
     news: { accent: '#FB7185', secondary: '#38BDF8' }
+});
+
+export const FALLBACK_POSTER_CATALOG = Object.freeze({
+    movie: ['movie_action', 'movie_comedy', 'movie_horror', 'movie_scifi'],
+    product: ['product_box', 'product_chaos', 'product_gadget', 'product_lifestyle'],
+    news: ['news_arena', 'news_city', 'news_desk', 'news_science']
+});
+
+const ALL_FALLBACK_POSTER_IDS = new Set(
+    Object.values(FALLBACK_POSTER_CATALOG).flat()
+);
+
+/**
+ * Bilingual (EN + UA) keyword/stem lists for Tier 2 deterministic fallback matching.
+ */
+const FALLBACK_POSTER_KEYWORDS = Object.freeze({
+    movie_action: [
+        'action', 'thriller', 'heist', 'spy', 'battle', 'war', 'fight', 'chase',
+        'sword', 'viking', 'explosion', 'ninja', 'crime', 'stunt', 'hero', 'boss',
+        'mission', 'agent', 'pirate', 'knight', 'gun', 'rescue', 'revenge', 'rage',
+        'бойовик', 'екшн', 'трилер', 'шпигун', 'битва', 'вікінг', 'погоня', 'вибух',
+        'пограбування', 'бій', 'супергерой', 'меч', 'мечі', 'пірат', 'лицар', 'агент', 'місія', 'помст'
+    ],
+    movie_comedy: [
+        'comedy', 'romcom', 'romance', 'love', 'wedding', 'family', 'sitcom', 'musical',
+        'school', 'office', 'party', 'drama', 'friend', 'cat', 'dog', 'grandma',
+        'cooking', 'holiday', 'vacation', 'neighbor', 'roommate', 'bakery',
+        'комедія', 'ромком', 'романт', 'кохан', 'весілл', 'сімей', 'родин', 'офіс', 'вечірк',
+        'драма', 'кумед', 'кіт', 'кота', 'собак', 'бабус', 'школа', 'мюзикл', 'друзі', 'друзів', 'дружб', 'сусід', 'відпуст'
+    ],
+    movie_horror: [
+        'horror', 'scary', 'ghost', 'zombie', 'vampire', 'monster', 'cursed', 'haunted',
+        'demon', 'dark', 'mystery', 'murder', 'slasher', 'witch', 'creepy', 'survival',
+        'graveyard', 'skeleton', 'nightmare', 'basement', 'cult', 'blood', 'shadow',
+        'жах', 'жахи', 'жахів', 'хорор', 'містик', 'привид', 'зомбі', 'вампір', 'монстр', 'проклят',
+        'демон', 'відьм', 'темн', 'убивств', 'маніяк', 'кладовищ', 'кошмар', 'скелет', 'страх'
+    ],
+    movie_scifi: [
+        'sci-fi', 'scifi', 'space', 'alien', 'robot', 'cyber', 'future', 'time',
+        'laser', 'planet', 'galaxy', 'portal', 'clone', 'ai', 'mutant', 'fantasy',
+        'magic', 'wizard', 'dragon', 'mech', 'spaceship', 'multiverse', 'android', 'orbit',
+        'фантастик', 'космос', 'прибул', 'робот', 'кібер', 'майбутн', 'час', 'лазер',
+        'планет', 'галактик', 'портал', 'фентезі', 'маг', 'маги', 'магія', 'магії', 'дракон', 'андроїд', 'всесвіт'
+    ],
+    product_gadget: [
+        'gadget', 'tech', 'smart', 'app', 'ai', 'robot', 'laser', 'phone', 'drone',
+        'bluetooth', 'wifi', 'electric', 'cyber', '3000', 'turbo', 'ultra', 'device',
+        'watch', 'scanner', 'machine', 'toaster', 'button', 'charger', 'sensor', 'helmet',
+        'гаджет', 'смарт', 'робот', 'технік', 'техно', 'дрон', 'дрони', 'лазер', 'телефон', 'прилад',
+        'пристрій', 'тостер', 'машина', 'електрон', 'вайфай', 'сканер', 'турбо', 'зарядк'
+    ],
+    product_chaos: [
+        'chaos', 'cursed', 'danger', 'fire', 'explode', 'alarm', 'panic', 'toxic',
+        'scream', 'rage', 'disaster', 'fail', 'trap', 'prank', 'weapon', 'mutant',
+        'shredder', 'catapult', 'slime', 'acid', 'hazard', 'destroy', 'nuclear', 'emergency',
+        'хаос', 'хаосу', 'проклят', 'небезпек', 'вогонь', 'вибух', 'панік', 'крик', 'катастроф',
+        'пастк', 'пранк', 'токсич', 'зброя', 'зброй', 'тривог', 'аварі', 'слиз', 'знищ'
+    ],
+    product_lifestyle: [
+        'beauty', 'cream', 'soap', 'pillow', 'bed', 'sleep', 'fitness', 'yoga', 'diet',
+        'tea', 'coffee', 'kitchen', 'fashion', 'perfume', 'spa', 'cozy', 'chair',
+        'blanket', 'mood', 'wellness', 'pet', 'toothbrush', 'shampoo', 'snack', 'sauce',
+        'краса', 'крем', 'мило', 'подушк', 'сон', 'сну', 'фітнес', 'дієта', 'дієти', 'чай', 'чаю', 'кава', 'кави',
+        'кухня', 'кухон', 'мода', 'модни', 'парфум', 'затиш', 'крісл', 'ковдр', 'домашн', 'шампунь', 'соус', 'соуси'
+    ],
+    product_box: [
+        'box', 'kit', 'pack', 'bundle', 'subscription', 'delivery', 'mystery', 'deal',
+        'sale', 'tv', 'infomercial', 'bargain', 'starter', 'combo', 'set', 'parcel',
+        'crate', 'package', 'warranty', 'refund', 'discount',
+        'набір', 'коробк', 'комплект', 'підписк', 'доставк', 'акція', 'акції', 'акцій', 'телемагазин',
+        'розпродаж', 'сюрприз', 'посилк', 'пакунок', 'знижк', 'гаранті'
+    ],
+    news_arena: [
+        'sport', 'match', 'cup', 'stadium', 'olympic', 'concert', 'star', 'celebrity',
+        'award', 'festival', 'music', 'crowd', 'show', 'race', 'champion', 'fan',
+        'golf', 'soccer', 'football', 'tennis', 'marathon', 'band', 'tour', 'dj',
+        'спорт', 'матч', 'стадіон', 'олімп', 'концерт', 'зірка', 'зірки', 'зірок', 'шоу', 'фестивал',
+        'чемпіон', 'перегон', 'музик', 'нагород', 'кубок', 'турнір', 'гурт', 'гурту', 'фанат'
+    ],
+    news_city: [
+        'city', 'mayor', 'traffic', 'street', 'subway', 'metro', 'bridge', 'park',
+        'police', 'town', 'neighbor', 'riot', 'parade', 'protest', 'raccoon', 'pigeon',
+        'cat', 'bus', 'downtown', 'pothole', 'bakery', 'duck', 'squirrel', 'scooter',
+        'місто', 'міста', 'місті', 'мер', 'мера', 'меру', 'трафік', 'вулиц', 'метро', 'парк', 'парку', 'поліц', 'сусід', 'парад',
+        'протест', 'голуб', 'єнот', 'кіт', 'кота', 'автобус', 'затор', 'качка', 'качки', 'білка', 'білки', 'самокат'
+    ],
+    news_science: [
+        'science', 'lab', 'nasa', 'space', 'alien', 'weather', 'storm', 'volcano',
+        'climate', 'doctor', 'study', 'discovery', 'portal', 'dinosaur', 'experiment', 'moon',
+        'asteroid', 'tornado', 'eclipse', 'ufo', 'quantum', 'robot', 'fossil', 'arctic',
+        'наука', 'науки', 'науков', 'лабор', 'космос', 'погод', 'шторм', 'вулкан', 'клімат', 'вчени', 'вчені',
+        'дослідж', 'відкритт', 'динозавр', 'експеримент', 'місяц', 'нло', 'торнадо', 'астероїд'
+    ],
+    news_desk: [
+        'breaking', 'politics', 'economy', 'tax', 'budget', 'bank', 'market', 'law',
+        'minister', 'president', 'election', 'scandal', 'official', 'report', 'press', 'briefing',
+        'crypto', 'court', 'senate', 'parliament', 'summit', 'bill', 'fine', 'strike',
+        'політик', 'економік', 'подат', 'бюджет', 'банк', 'банку', 'закон', 'міністр', 'президент',
+        'вибор', 'скандал', 'офіційн', 'брифінг', 'термінов', 'суд', 'суду', 'парламент', 'страйк'
+    ]
 });
 
 /**
@@ -56,158 +128,165 @@ export function sanitizeHexColor(raw, fallback = '#00CFFD') {
 }
 
 /**
- * Returns deterministic geometric fallback SVG primitives (inner markup for viewBox="0 0 320 190")
- * when AI SVG generation fails sanitization or is unavailable.
+ * Returns the 4 curated fallback poster art IDs for the given Finale mode.
  * @param {'movie'|'product'|'news'|string} [finaleMode='movie']
- * @returns {string}
+ * @returns {readonly string[]}
  */
-export function getFallbackPosterSvgScene(finaleMode = 'movie') {
-    if (finaleMode === 'product') {
-        return '<defs><linearGradient id="bgP" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#1d0b24"/><stop offset="100%" stop-color="#090814"/></linearGradient><radialGradient id="glP" cx="0.5" cy="0.5" r="0.5"><stop offset="0%" stop-color="#facc15" stop-opacity="0.45"/><stop offset="100%" stop-color="#facc15" stop-opacity="0"/></radialGradient></defs>'
-            + '<rect width="320" height="190" fill="url(#bgP)"/>'
-            + '<circle cx="160" cy="95" r="76" fill="url(#glP)"/>'
-            + '<polygon points="160,18 180,46 214,34 210,68 244,78 220,104 240,134 204,136 204,170 170,152 150,178 134,148 98,162 104,126 70,116 96,90 78,60 114,58 118,24 148,44" fill="none" stroke="#facc15" stroke-width="2" opacity="0.55"/>'
-            + '<rect x="116" y="48" width="88" height="96" rx="10" fill="#131126" stroke="#00cffd" stroke-width="3"/>'
-            + '<rect x="130" y="62" width="60" height="34" rx="4" fill="#090814" stroke="#ff2a85" stroke-width="2"/>'
-            + '<circle cx="144" cy="116" r="10" fill="#facc15"/>'
-            + '<circle cx="176" cy="116" r="10" fill="#ff2a85"/>'
-            + '<path d="M98 154 L222 154" stroke="#00cffd" stroke-width="4" stroke-linecap="round"/>';
-    }
-    if (finaleMode === 'news') {
-        return '<defs><linearGradient id="bgN" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#22081c"/><stop offset="100%" stop-color="#090814"/></linearGradient></defs>'
-            + '<rect width="320" height="190" fill="url(#bgN)"/>'
-            + '<line x1="0" y1="36" x2="320" y2="36" stroke="#fb7185" stroke-width="1.5" stroke-opacity="0.4"/>'
-            + '<line x1="0" y1="154" x2="320" y2="154" stroke="#38bdf8" stroke-width="1.5" stroke-opacity="0.4"/>'
-            + '<circle cx="160" cy="90" r="64" fill="none" stroke="#fb7185" stroke-width="2" stroke-dasharray="6 6"/>'
-            + '<circle cx="160" cy="90" r="42" fill="none" stroke="#38bdf8" stroke-width="2" opacity="0.8"/>'
-            + '<polygon points="108,142 212,142 228,170 92,170" fill="#131126" stroke="#fb7185" stroke-width="2.5"/>'
-            + '<circle cx="160" cy="82" r="22" fill="#facc15" stroke="#ffffff" stroke-width="2"/>'
-            + '<path d="M132 138 Q160 110 188 138" fill="#38bdf8" stroke="#ffffff" stroke-width="2"/>'
-            + '<circle cx="48" cy="30" r="7" fill="#ef4444"/>'
-            + '<rect x="24" y="150" width="272" height="18" rx="3" fill="#fb7185" fill-opacity="0.22" stroke="#fb7185" stroke-width="1.5"/>';
-    }
-    return '<defs><linearGradient id="bgM" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#170a2e"/><stop offset="65%" stop-color="#0a1636"/><stop offset="100%" stop-color="#090814"/></linearGradient><linearGradient id="sunM" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#facc15"/><stop offset="100%" stop-color="#ff00a8"/></linearGradient></defs>'
-        + '<rect width="320" height="190" fill="url(#bgM)"/>'
-        + '<circle cx="160" cy="96" r="56" fill="url(#sunM)" opacity="0.9"/>'
-        + '<line x1="90" y1="96" x2="230" y2="96" stroke="#090814" stroke-width="4"/>'
-        + '<line x1="96" y1="110" x2="224" y2="110" stroke="#090814" stroke-width="5"/>'
-        + '<line x1="106" y1="124" x2="214" y2="124" stroke="#090814" stroke-width="6"/>'
-        + '<path d="M0 146 L320 146 L320 190 L0 190 Z" fill="#090814"/>'
-        + '<line x1="160" y1="146" x2="10" y2="190" stroke="#00cffd" stroke-width="2" opacity="0.75"/>'
-        + '<line x1="160" y1="146" x2="90" y2="190" stroke="#00cffd" stroke-width="2" opacity="0.75"/>'
-        + '<line x1="160" y1="146" x2="230" y2="190" stroke="#00cffd" stroke-width="2" opacity="0.75"/>'
-        + '<line x1="160" y1="146" x2="310" y2="190" stroke="#00cffd" stroke-width="2" opacity="0.75"/>'
-        + '<polygon points="160,44 176,78 214,82 184,104 194,140 160,120 126,140 136,104 106,82 144,78" fill="none" stroke="#ffffff" stroke-width="2.5"/>';
-}
-
-function escapeAttrValue(val) {
-    return String(val)
-        .replace(/&/g, '&amp;')
-        .replace(/"/g, '&quot;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;');
-}
-
-function sanitizeAttributeValue(attrName, rawValue) {
-    const val = String(rawValue || '').trim();
-    if (!val || DANGEROUS_URL_REGEX.test(val) || /[<>]/.test(val)) {
-        return null;
-    }
-    if (/url\s*\(/i.test(val)) {
-        if (!SAFE_LOCAL_URL_REGEX.test(val)) return null;
-    }
-    if (attrName === 'id' && !/^[A-Za-z][A-Za-z0-9_-]{0,31}$/.test(val)) {
-        return null;
-    }
-    return val;
+export function getFallbackPosterIdsForMode(finaleMode = 'movie') {
+    const mode = normalizeFinaleMode(finaleMode);
+    return FALLBACK_POSTER_CATALOG[mode] || FALLBACK_POSTER_CATALOG.movie;
 }
 
 /**
- * Strictly sanitizes AI-generated SVG inner primitives for viewBox="0 0 320 190".
- * Removes scripts, event handlers, external references, text/foreignObject/use elements,
- * and falls back to deterministic arcade geometry if the result is empty or invalid.
- * @param {string} rawSvg
- * @param {'movie'|'product'|'news'|string} [finaleMode='movie']
+ * Resolves a fallback poster art ID to its static .webp path under /images/posters/.
+ * @param {string} artId
  * @returns {string}
  */
-export function sanitizePosterSvgScene(rawSvg, finaleMode = 'movie') {
-    if (typeof rawSvg !== 'string' || !rawSvg.trim() || rawSvg.length > 16000) {
-        return getFallbackPosterSvgScene(finaleMode);
+export function getFallbackPosterImageUrl(artId) {
+    const clean = String(artId || '').trim().toLowerCase();
+    const validId = ALL_FALLBACK_POSTER_IDS.has(clean) ? clean : 'movie_action';
+    return `/images/posters/${validId}.webp`;
+}
+
+/**
+ * Returns localized default stamp, critic quote, and neon palette colors for a Finale mode.
+ * @param {'movie'|'product'|'news'|string} [finaleMode='movie']
+ * @param {string} [language='en']
+ * @returns {{ stamp: string, critic: string, accent: string, secondary: string }}
+ */
+export function getDefaultPosterCopy(finaleMode = 'movie', language = 'en') {
+    const mode = normalizeFinaleMode(finaleMode);
+    const isUkrainian = language === 'ua' || language === 'uk' || language === 'Ukrainian';
+    const palette = POSTER_MODE_PALETTES[mode] || POSTER_MODE_PALETTES.movie;
+
+    if (mode === 'product') {
+        return {
+            stamp: isUkrainian ? 'ХІТ ПРОДАЖІВ' : 'AS SEEN ON TV',
+            critic: isUkrainian ? '★☆☆☆☆ · Перевірений хаос' : '★☆☆☆☆ · Verified Chaos Buy',
+            accent: palette.accent,
+            secondary: palette.secondary
+        };
+    }
+    if (mode === 'news') {
+        return {
+            stamp: isUkrainian ? 'НАЖИВО' : 'BREAKING LIVE',
+            critic: isUkrainian ? 'КАНАЛ 9 · ЕКСТРЕНЕ ВКЛЮЧЕННЯ' : 'CHANNEL 9 · LIVE WIRE',
+            accent: palette.accent,
+            secondary: palette.secondary
+        };
+    }
+    return {
+        stamp: isUkrainian ? 'ПРЕМʼЄРА' : 'CERTIFIED CHAOS',
+        critic: isUkrainian ? '4.9★ · "Кінокритики у захваті"' : '4.9★ · "Utterly Unhinged Cinema"',
+        accent: palette.accent,
+        secondary: palette.secondary
+    };
+}
+
+function stableStringHash(str) {
+    let hash = 2166136261;
+    for (let i = 0; i < str.length; i++) {
+        hash ^= str.charCodeAt(i);
+        hash = Math.imul(hash, 16777619);
+    }
+    return hash >>> 0;
+}
+
+function tokenizeText(raw) {
+    return String(raw || '').toLowerCase().match(/[\p{L}\p{N}-]+/gu) || [];
+}
+
+function matchesKeyword(tokens, kw) {
+    if (kw.length <= 4) {
+        return tokens.some(token => token === kw);
+    }
+    return tokens.some(token => token === kw || token.startsWith(kw));
+}
+
+/**
+ * Tier 2 deterministic bilingual (EN + UA) keyword matcher with anti-repeat tie-breaking.
+ * Short keywords (<= 4 chars) match whole word tokens only; longer stems match word prefixes.
+ * @param {{ finaleMode?: string, genre?: string, premise?: string, title?: string, tagline?: string }} [highlight={}]
+ * @param {string | null} [lastUsedArtId=null]
+ * @returns {string}
+ */
+export function selectFallbackPosterArtId(highlight = {}, lastUsedArtId = null) {
+    const mode = normalizeFinaleMode(highlight?.finaleMode);
+    const candidates = getFallbackPosterIdsForMode(mode);
+
+    const genreTokens = tokenizeText(highlight?.genre);
+    const bodyTokens = tokenizeText(
+        [highlight?.premise, highlight?.title, highlight?.tagline]
+            .filter(Boolean)
+            .join(' ')
+    );
+
+    const scores = new Map();
+    let bestScore = -1;
+
+    for (const id of candidates) {
+        const keywords = FALLBACK_POSTER_KEYWORDS[id] || [];
+        let score = 0;
+        for (const kw of keywords) {
+            if (genreTokens.length > 0 && matchesKeyword(genreTokens, kw)) score += 2;
+            if (bodyTokens.length > 0 && matchesKeyword(bodyTokens, kw)) score += 1;
+        }
+        scores.set(id, score);
+        if (score > bestScore) bestScore = score;
     }
 
-    let cleaned = rawSvg
-        .replace(/<!--[\s\S]*?-->/g, '')
-        .replace(/<!\[CDATA\[[\s\S]*?\]\]>/gi, '')
-        .replace(/<\?(?:xml|[\s\S])*?\?>/gi, '')
-        .replace(/<!DOCTYPE[\s\S]*?>/gi, '')
-        // Strip outer <svg ...>...</svg> wrapper if the model included it
-        .replace(/^\s*<svg\b[^>]*>/i, '')
-        .replace(/<\/svg>\s*$/i, '')
-        // Drop dangerous containers with their inner content
-        .replace(/<(script|style|foreignObject|text|tspan|a|iframe|object|embed|image|use|animate[a-zA-Z]*|set|mpath)\b[\s\S]*?<\/\1>/gi, '')
-        .replace(/<(script|style|foreignObject|text|tspan|a|iframe|object|embed|image|use|animate[a-zA-Z]*|set|mpath)\b[^>]*\/?>/gi, '');
-
-    const outTokens = [];
-    const stack = [];
-    let visualPrimitiveCount = 0;
-
-    const tagRegex = /<\s*(\/?)\s*([A-Za-z][A-Za-z0-9:-]*)([^>]*?)\s*(\/?)\s*>/g;
-    let match;
-    while ((match = tagRegex.exec(cleaned)) !== null) {
-        const isClosing = match[1] === '/';
-        const rawTag = match[2];
-        const lowerTag = rawTag.toLowerCase();
-        const rawAttrBlob = match[3] || '';
-        const isSelfClosing = match[4] === '/' || (!isClosing && SELF_CLOSING_SVG_TAGS.has(lowerTag));
-
-        if (!ALLOWED_SVG_TAGS.has(lowerTag)) continue;
-        const canonicalTag = CANONICAL_TAG_NAMES[lowerTag] || lowerTag;
-
-        if (isClosing) {
-            const topIdx = stack.lastIndexOf(canonicalTag);
-            if (topIdx !== -1) {
-                while (stack.length > topIdx) {
-                    const popped = stack.pop();
-                    outTokens.push(`</${popped}>`);
-                }
-            }
-            continue;
-        }
-
-        const safeAttrs = [];
-        const attrRegex = /([A-Za-z_:][A-Za-z0-9_.:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g;
-        let attrMatch;
-        while ((attrMatch = attrRegex.exec(rawAttrBlob)) !== null) {
-            const rawName = attrMatch[1];
-            const lowerName = rawName.toLowerCase();
-            if (lowerName.startsWith('on') || !ALLOWED_SVG_ATTRS.has(lowerName)) continue;
-            const rawVal = attrMatch[2] ?? attrMatch[3] ?? attrMatch[4] ?? '';
-            const safeVal = sanitizeAttributeValue(lowerName, rawVal);
-            if (safeVal === null) continue;
-            const canonicalAttr = CANONICAL_ATTR_NAMES[lowerName] || lowerName;
-            safeAttrs.push(`${canonicalAttr}="${escapeAttrValue(safeVal)}"`);
-        }
-
-        if (['rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'path'].includes(canonicalTag)) {
-            visualPrimitiveCount++;
-        }
-
-        const attrStr = safeAttrs.length > 0 ? ` ${safeAttrs.join(' ')}` : '';
-        if (isSelfClosing) {
-            outTokens.push(`<${canonicalTag}${attrStr}/>`);
-        } else {
-            stack.push(canonicalTag);
-            outTokens.push(`<${canonicalTag}${attrStr}>`);
-        }
+    let tied = candidates.filter(id => scores.get(id) === bestScore);
+    if (tied.length > 1 && lastUsedArtId) {
+        const filtered = tied.filter(id => id !== lastUsedArtId);
+        if (filtered.length > 0) tied = filtered;
     }
 
-    while (stack.length > 0) {
-        outTokens.push(`</${stack.pop()}>`);
-    }
+    if (tied.length === 1) return tied[0];
 
-    const result = outTokens.join('');
-    if (!result || result.length > 8000 || visualPrimitiveCount < 2) {
-        return getFallbackPosterSvgScene(finaleMode);
+    const hashSeed = `${mode}|${highlight?.genre || ''}|${highlight?.title || ''}`;
+    return tied[stableStringHash(hashSeed) % tied.length];
+}
+
+/**
+ * 2-tier smart fallback selector:
+ * - Tier 1: Honors the AI-picked `fallbackArtId` when valid for the active `finaleMode`.
+ * - Tier 2: Falls back to deterministic bilingual keyword matching (`selectFallbackPosterArtId`).
+ * @param {string | null | undefined} aiArtId
+ * @param {{ finaleMode?: string, genre?: string, premise?: string, title?: string, tagline?: string }} [highlight={}]
+ * @param {string | null} [lastUsedArtId=null]
+ * @returns {string}
+ */
+export function resolveFallbackPosterArtId(aiArtId, highlight = {}, lastUsedArtId = null) {
+    const mode = normalizeFinaleMode(highlight?.finaleMode);
+    const allowedIds = getFallbackPosterIdsForMode(mode);
+    const normalizedAiId = String(aiArtId || '').trim().toLowerCase();
+
+    if (normalizedAiId && allowedIds.includes(normalizedAiId)) {
+        return normalizedAiId;
     }
-    return result;
+    return selectFallbackPosterArtId(highlight, lastUsedArtId);
+}
+
+/**
+ * Builds a clean, text-free retro-arcade art prompt for Flux when AI roast metadata is unavailable.
+ * @param {{ finaleMode?: string, genre?: string, premise?: string, title?: string }} [highlight={}]
+ * @returns {string}
+ */
+export function buildDeterministicPosterImagePrompt(highlight = {}) {
+    const mode = normalizeFinaleMode(highlight?.finaleMode);
+    const genre = String(highlight?.genre || '').trim().slice(0, 60);
+    const subject = [highlight?.title, highlight?.premise]
+        .map(v => String(v || '').trim())
+        .filter(Boolean)
+        .join(' - ')
+        .slice(0, 140);
+
+    const stylePrefix = mode === 'product'
+        ? 'Retro 1990s neon arcade infomercial key art of an absurd chaotic invention:'
+        : (mode === 'news'
+            ? 'Retro 1990s synthwave breaking-news broadcast studio scene depicting:'
+            : 'Retro 1990s neon arcade blockbuster movie key art illustration of:');
+
+    const core = subject || genre || 'comedic party chaos';
+    return `${stylePrefix} ${core}. Bold synthwave lighting, stylized vibrant colors, strictly no text, no letters, no words, no logos.`.slice(0, 260);
 }
