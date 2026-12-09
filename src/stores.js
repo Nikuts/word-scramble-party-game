@@ -185,6 +185,7 @@ let lifecycleListenersBound = false;
 let lastHiddenAt = 0;
 let lastResumeAttemptAt = 0;
 let isSessionSuperseded = false;
+let initiatedForceEnd = false;
 const initialErrorState = { message: null, fatal: false, context: null };
 const TIMER_PHASES_FOR_TICK = ['question', 'battle_answering', 'battle_voting'];
 
@@ -417,13 +418,14 @@ export function initializeSocket() {
             newGameState.phase === 'get_ready' ||
             newGameState.phase === 'preparing_battles' ||
             newGameState.phase === 'battle_get_ready' ||
+            newGameState.phase === 'finalizing_results' ||
             newGameState.phase === 'finale_spotlight' ||
             newGameState.phase === 'results'
         ) {
             clearConsumedPartialAnswers();
         }
 
-        if (previousPhase && newGameState.phase !== previousPhase && !['battle_voting', 'battle_result_reveal', 'finale_spotlight', 'results'].includes(newGameState.phase)) {
+        if (previousPhase && newGameState.phase !== previousPhase && !['battle_voting', 'battle_result_reveal', 'finalizing_results', 'finale_spotlight', 'results'].includes(newGameState.phase)) {
             flyingEmojis.set([]);
         }
 
@@ -594,13 +596,17 @@ export function initializeSocket() {
     });
 
     socket.on('error-message', (data) => {
-        console.error("Received error from server:", data);
-        const errorMessage = get(t)[data.key] || data.defaultText || get(t).errorOccurred;
+        const errorMessage = get(t)[data?.key] || data?.defaultText || get(t).errorOccurred;
+        if (data?.fatal === true) {
+            console.error("Received fatal error from server:", data?.key || data?.defaultText || errorMessage);
+        } else {
+            console.warn("Server validation notice:", data?.key || data?.defaultText || errorMessage);
+        }
         isLoading.set(false);
         error.set({
             message: errorMessage,
-            fatal: data.fatal === true, // Default to non-fatal
-            context: data.context || null
+            fatal: data?.fatal === true, // Default to non-fatal
+            context: data?.context || null
         });
     });
 
@@ -614,18 +620,21 @@ export function initializeSocket() {
 
     socket.on('game-force-ended', () => {
         console.log("Game was force-ended by host.");
+        const wasSelfInitiated = initiatedForceEnd;
+        initiatedForceEnd = false;
         const message = get(t).gameEndedByHost;
         
         // Immediately perform a full reset to the main menu state.
         resetToMenu();
         
-        // Then, set a non-fatal error message to inform the user what happened.
-        // This will be displayed on the Main Menu screen.
-        error.set({ 
-            message: message, 
-            fatal: false, 
-            context: null 
-        });
+        // Show the ended-by-host notice only to spectators/players who did not initiate the close.
+        if (!wasSelfInitiated) {
+            error.set({ 
+                message: message, 
+                fatal: false, 
+                context: null 
+            });
+        }
     });
 
     socket.on('lobby-emoji-sent', ({ avatar, emoji, reaction, playerName }) => {
@@ -678,6 +687,15 @@ export function initializeSocket() {
     });
 }
 
+export function handleNetworkOnline() {
+    if (get(error)?.fatal) {
+        reconnectSocket();
+        return;
+    }
+    lastResumeAttemptAt = 0;
+    attemptSilentResume(true);
+}
+
 export function reconnectSocket() {
     isSessionSuperseded = false;
     const playerSession = readStoredSession('wordScrambleSession');
@@ -728,6 +746,9 @@ export function setLanguage(lang) {
 export function sendMessage(event, payload) {
     if (event === 'create-game' || event === 'join-game') {
         isSessionSuperseded = false;
+        initiatedForceEnd = false;
+    } else if (event === 'force-end-game') {
+        initiatedForceEnd = true;
     }
     let outgoingPayload = payload;
     if (payload && typeof payload === 'object' && 'loading' in payload) {
@@ -756,6 +777,7 @@ export function resetToMenu() {
          removeStoredSession('wordScrambleHostSession');
      }
      isSessionSuperseded = false;
+     initiatedForceEnd = false;
      flyingEmojis.set([]);
      view.set('mainMenu');
      gameState.set(null);

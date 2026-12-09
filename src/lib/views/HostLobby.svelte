@@ -37,6 +37,8 @@
         }
     }
 
+    $: displayConnectURL = (connectURL || '').replace(/^https?:\/\//i, '');
+
     function generateQRCode(url) {
         if (qrElement && url) {
             try {
@@ -136,8 +138,8 @@
                 {$gameState?.id || '----'}
             </span>
 
-            <p class="mt-2 text-xs 2xl:text-sm font-mono font-bold text-primary break-all leading-tight px-1">
-                {connectURL || '...'}
+            <p class="mt-2 text-[11px] xl:text-xs 2xl:text-sm font-mono font-bold text-primary break-words [overflow-wrap:anywhere] leading-tight px-1 max-w-full">
+                {displayConnectURL || '...'}
             </p>
         </section>
 
@@ -273,13 +275,13 @@
                     {#each playerList as p (p.id)}
                         {@const isAway = !p.socketId && p.isAway}
                         <div
-                            class="cut-sm bg-[#0a0914] border {p.isHost ? 'border-amber-400/90' : (p.socketId ? 'border-emerald-500/60' : (isAway ? 'border-amber-400/60' : 'border-danger/60 opacity-60'))} {isCompactRoster ? 'px-2 py-1 2xl:px-3 2xl:py-2' : 'px-3 py-3 lg:py-3.5 2xl:px-4 2xl:py-5'} flex items-center justify-between gap-1.5 min-w-0"
+                            class="cut-sm bg-[#0a0914] border {p.isHost ? 'border-amber-400/90' : (p.socketId ? 'border-emerald-500/60' : (isAway ? 'border-amber-400/60' : 'border-danger/60 opacity-60'))} {isCompactRoster ? 'px-2 py-1 2xl:px-3 2xl:py-2' : 'px-2.5 py-3 lg:py-3.5 2xl:px-4 2xl:py-5'} flex items-center justify-between gap-1.5 min-w-0"
                         >
-                            <div class="flex items-center gap-2 2xl:gap-3 min-w-0">
+                            <div class="flex flex-1 items-center gap-2 2xl:gap-3 min-w-0">
                                 <div class="{isCompactRoster ? 'w-7 h-7 2xl:w-10 2xl:h-10' : 'w-10 h-10 sm:w-11 sm:h-11 2xl:w-16 2xl:h-16'} flex-shrink-0">
                                     <PixelAvatar avatar={p.avatar} decorative={true} />
                                 </div>
-                                <div class="min-w-0 text-left">
+                                <div class="flex-1 min-w-0 text-left">
                                     <p class="font-display {isCompactRoster ? 'text-xs 2xl:text-sm' : 'text-xs sm:text-base 2xl:text-xl'} text-white truncate leading-tight">
                                         {p.name}
                                     </p>

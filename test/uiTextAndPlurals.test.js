@@ -69,10 +69,13 @@ describe('UI Text Localization & Pluralization', () => {
         expect(UI_TEXT.uk.slowpokeMode).toBe('Повільний темп');
         for (const lang of ['en', 'uk']) {
             const dict = UI_TEXT[lang];
-            for (const key of ['player', 'wordColorsLegend', 'gameFull', 'validationFailed', 'serverError', 'invalidName', 'wordBankGenerationFailed']) {
+            for (const key of ['player', 'wordColorsLegend', 'gameFull', 'validationFailed', 'serverError', 'invalidName', 'wordBankGenerationFailed', 'finalizingResults', 'playersGenitive']) {
                 expect(dict[key]).toBeTruthy();
             }
+            expect(dict.instructions4Title).not.toMatch(/^[\u26A1\uD83C-\uDBFF]/);
+            expect(dict.instructionsGoal).not.toMatch(/^[\uD83C-\uDBFF]/);
         }
+        expect(UI_TEXT.uk.playersGenitive).toBe('Гравців');
         // Round 3 finale strings: no duplicate star glyph inside productReviewShort, clean Ukrainian genitive endings
         expect(UI_TEXT.uk.productReviewShort).not.toContain('★');
         expect(UI_TEXT.en.productReviewShort).not.toContain('★');

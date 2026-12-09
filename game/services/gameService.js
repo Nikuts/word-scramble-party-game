@@ -2,10 +2,12 @@ import * as helpers from '../helpers.js';
 import * as manager from '../manager.js';
 import * as timerService from './timerService.js';
 import {
+    GAME_PHASES,
     TIMEOUT_ANSWER_PLACEHOLDER,
     QUESTIONS_PER_ROUND,
     FINALE_SPOTLIGHT_SECONDS,
-    SLOWPOKE_FINALE_SPOTLIGHT_SECONDS
+    SLOWPOKE_FINALE_SPOTLIGHT_SECONDS,
+    FINALE_SPOTLIGHT_GRACE_MS
 } from '../../shared/config.js';
 import { extractCleanWords } from './wordBankEngine.js';
 
@@ -388,18 +390,29 @@ function enterFinaleSpotlightPhase(io, game) {
     timerService.startPhaseTimer(io, game, 'finale_spotlight', duration, (ioArg, g) => endGame(ioArg, g));
 }
 
-export async function finishMatchAndStartSpotlightOrResults(io, game) {
-    if (!game || game.phase === 'finale_spotlight' || game.phase === 'results') return;
+export async function finishMatchAndStartSpotlightOrResults(io, game, { graceMs = FINALE_SPOTLIGHT_GRACE_MS } = {}) {
+    if (
+        !game ||
+        game.phase === 'finale_spotlight' ||
+        game.phase === 'results' ||
+        game.phase === GAME_PHASES.FINALIZING_RESULTS
+    ) {
+        return;
+    }
 
     timerService.clearPhaseTimer(game);
     archiveCompletedBattleSchedule(game);
 
     if (game.finaleBonusPromise) {
         const expectedInstanceId = game.gameInstanceId || 1;
+        game.phase = GAME_PHASES.FINALIZING_RESULTS;
+        game.phaseEndTime = null;
+        helpers.broadcastGameState(io, game.id);
+
         try {
             await Promise.race([
                 game.finaleBonusPromise,
-                new Promise(resolve => setTimeout(resolve, 2500))
+                new Promise(resolve => setTimeout(resolve, graceMs))
             ]);
         } catch {}
         if (

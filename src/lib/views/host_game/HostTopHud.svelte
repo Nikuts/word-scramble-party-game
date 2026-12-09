@@ -34,8 +34,8 @@
     </div>
 {/if}
 
-<header class="relative z-20 flex-shrink-0 w-full flex items-center justify-between gap-2">
-    <div class="flex-1 min-w-0 min-h-[40px] sm:min-h-[42px] 2xl:min-h-[48px] cut-sm host-hud-surface border {leftBorderClass} px-2.5 sm:px-4 2xl:px-5 py-1.5 sm:py-2 2xl:py-2.5 flex items-center justify-between gap-2">
+<header class="relative z-20 flex-shrink-0 w-full flex items-center justify-between gap-1 sm:gap-2">
+    <div class="flex-1 min-w-0 min-h-[40px] sm:min-h-[42px] 2xl:min-h-[48px] cut-sm host-hud-surface border {leftBorderClass} px-2 sm:px-4 2xl:px-5 py-1.5 sm:py-2 2xl:py-2.5 flex items-center justify-between gap-1.5 sm:gap-2">
         <slot name="left" />
     </div>
 
@@ -43,13 +43,13 @@
         <slot name="center" />
     </div>
 
-    <div class="flex-1 min-w-0 min-h-[40px] sm:min-h-[42px] 2xl:min-h-[48px] cut-sm host-hud-surface border {rightBorderClass} px-1.5 sm:px-3 lg:px-4 2xl:px-5 py-1.5 sm:py-2 2xl:py-2.5 flex items-center justify-between gap-1 sm:gap-2">
+    <div class="flex-1 min-w-0 min-h-[40px] sm:min-h-[42px] 2xl:min-h-[48px] cut-sm host-hud-surface border {rightBorderClass} px-1 sm:px-3 lg:px-4 2xl:px-5 py-1.5 sm:py-2 2xl:py-2.5 flex items-center justify-between gap-1 sm:gap-2">
         <slot name="right-status" />
         <div class="flex items-center gap-1 sm:gap-1.5 flex-shrink-0 ml-auto">
             <button
                 type="button"
                 on:click={toggleTvMode}
-                class="cut-sm min-w-[38px] min-h-[38px] sm:min-w-0 sm:min-h-0 p-2 sm:px-2.5 sm:py-1 lg:px-3 2xl:px-3.5 2xl:py-1.5 host-card-surface border text-xs sm:text-sm 2xl:text-base font-display transition-colors flex items-center justify-center gap-1.5 cursor-pointer flex-shrink-0 {$tvMode ? 'border-primary text-primary' : 'border-[color:var(--color-surface-border)] text-slate-300 hover:text-white'}"
+                class="cut-sm min-w-[34px] min-h-[34px] sm:min-w-0 sm:min-h-0 p-1.5 sm:px-2.5 sm:py-1 lg:px-3 2xl:px-3.5 2xl:py-1.5 host-card-surface border text-xs sm:text-sm 2xl:text-base font-display transition-colors flex items-center justify-center gap-1.5 cursor-pointer flex-shrink-0 {$tvMode ? 'border-primary text-primary' : 'border-[color:var(--color-surface-border)] text-slate-300 hover:text-white'}"
                 title={$t.tvModeDesc}
                 aria-label={$t.tvLowPowerMode || 'Toggle TV Mode'}
             >
@@ -59,7 +59,7 @@
             <button
                 type="button"
                 on:click={toggleMusicMuted}
-                class="cut-sm min-w-[38px] min-h-[38px] sm:min-w-0 sm:min-h-0 p-2 sm:px-2.5 sm:py-1.5 2xl:px-3 2xl:py-1.5 host-card-surface border transition-colors flex items-center justify-center cursor-pointer flex-shrink-0 {$musicMuted ? 'border-[color:var(--color-surface-border)] text-slate-400 hover:text-white' : 'border-emerald-400/70 text-emerald-300 hover:text-emerald-200'}"
+                class="cut-sm min-w-[34px] min-h-[34px] sm:min-w-0 sm:min-h-0 p-1.5 sm:px-2.5 sm:py-1.5 2xl:px-3 2xl:py-1.5 host-card-surface border transition-colors flex items-center justify-center cursor-pointer flex-shrink-0 {$musicMuted ? 'border-[color:var(--color-surface-border)] text-slate-400 hover:text-white' : 'border-emerald-400/70 text-emerald-300 hover:text-emerald-200'}"
                 title={$musicMuted ? ($t.musicOff || 'Music Off') : ($t.musicOn || 'Music On')}
                 aria-label={$t.toggleMusic || 'Toggle music'}
                 aria-pressed={!$musicMuted}
@@ -70,7 +70,7 @@
             <button
                 type="button"
                 on:click={onAction}
-                class="cut-sm min-w-[38px] min-h-[38px] sm:min-w-0 sm:min-h-0 p-2 lg:px-3 lg:py-1 2xl:px-3.5 2xl:py-1.5 border text-xs sm:text-sm 2xl:text-base font-display transition-colors cursor-pointer flex items-center justify-center gap-1.5 flex-shrink-0 {resolvedActionClasses}"
+                class="cut-sm min-w-[34px] min-h-[34px] sm:min-w-0 sm:min-h-0 p-1.5 lg:px-3 lg:py-1 2xl:px-3.5 2xl:py-1.5 border text-xs sm:text-sm 2xl:text-base font-display transition-colors cursor-pointer flex items-center justify-center gap-1.5 flex-shrink-0 {resolvedActionClasses}"
                 title={actionTitle}
                 aria-label={actionAriaLabel || actionTitle}
             >

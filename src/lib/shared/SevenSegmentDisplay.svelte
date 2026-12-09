@@ -33,7 +33,7 @@
             <HexBadge
                 bgClass="bg-[#070610]"
                 borderClass={isLow ? 'text-danger' : 'text-amber-400/90'}
-                className="px-6 sm:px-7 py-2"
+                className="px-4 sm:px-7 py-1.5 sm:py-2"
             >
                 <SevenSegmentDigit digit={digits[0]} {isLow} {height} />
                 <SevenSegmentDigit digit={digits[1]} {isLow} {height} />

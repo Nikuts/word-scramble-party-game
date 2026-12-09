@@ -43,7 +43,7 @@
 
 <div class="h-screen-safe max-h-screen-safe w-full flex flex-col justify-between overflow-hidden select-none font-sans box-border relative">
     {#if $activeTimeBoostNotice}
-        <div class="fixed top-14 inset-x-0 flex justify-center z-50 pointer-events-none px-4">
+        <div class="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] inset-x-0 flex justify-center z-50 pointer-events-none px-4">
             <div class="cut-sm animate-bounce bg-amber-400 text-black px-3.5 py-1.5 font-display border-2 border-white flex items-center gap-1.5 text-xs sm:text-sm shadow-lg">
                 <ArcadeIcon name="clock" className="w-4 h-4" />
                 <span>{$t.timeBoostUsed.replace('{name}', $activeTimeBoostNotice.playerName)}</span>
@@ -52,7 +52,7 @@
     {/if}
 
     {#if $activeAllVotesInNotice && $gamePhase === 'battle_voting'}
-        <div class="fixed top-14 inset-x-0 flex justify-center z-50 pointer-events-none px-4">
+        <div class="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] inset-x-0 flex justify-center z-50 pointer-events-none px-4">
             <div class="cut-sm animate-bounce bg-emerald-400 text-black px-4 py-1.5 font-display tracking-wider border-2 border-white flex items-center gap-1.5 text-xs sm:text-sm shadow-lg">
                 <ArcadeIcon name="vote" className="w-4 h-4" />
                 <span>{($t.allVotesIn || 'ALL VOTES IN!').replace(/^🗳️\s*/, '')}</span>
@@ -117,6 +117,8 @@
             {/if}
         {:else if $gamePhase === 'generating_round' || $gamePhase === 'preparing_battles'}
             <LoadingSpinner message={loadingMessage} />
+        {:else if $gamePhase === 'finalizing_results'}
+            <LoadingSpinner message={$t.finalizingResults || $t.pleaseWait} />
         {:else if $gamePhase === 'get_ready'}
             <PlayerGetReadyView timer={$phaseTimer} round={$currentRound} />
         {:else if $gamePhase === 'question'}

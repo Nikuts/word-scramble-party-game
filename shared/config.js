@@ -16,6 +16,7 @@ export const GAME_PHASES = Object.freeze({
     VOTING_GET_READY: 'voting_get_ready',
     BATTLE_VOTING: 'battle_voting',
     BATTLE_RESULT_REVEAL: 'battle_result_reveal',
+    FINALIZING_RESULTS: 'finalizing_results',
     FINALE_SPOTLIGHT: 'finale_spotlight',
     RESULTS: 'results'
 });
@@ -73,6 +74,7 @@ export const SINGLE_BATTLE_REVEAL_SECONDS = 11; // Base fallback for 2 competito
 export const AUTO_WIN_REVEAL_SECONDS = 12; // Reveal duration for auto-win reveals.
 export const FINALE_SPOTLIGHT_SECONDS = 14;
 export const SLOWPOKE_FINALE_SPOTLIGHT_SECONDS = 18;
+export const FINALE_SPOTLIGHT_GRACE_MS = 4000;
 
 // Time allotted for the entire Question Answering phase, calculated as: SECONDS_PER_QUESTION * num_questions_in_round
 export const SECONDS_PER_QUESTION = 60;

@@ -634,5 +634,65 @@ describe('Finale Spotlight, 2-Tier Smart Fallback, Cloudflare Flux & Post-Game A
             await finishMatchAndStartSpotlightOrResults(mockIo, game);
             expect(game.phase).toBe('results');
         });
+
+        it('broadcasts generic finalizing_results loading state and commits deterministic .webp fallback if Gemini is still pending past graceMs', async () => {
+            process.env.ENABLE_AI_TTS = '0';
+            const game = createMatchGame('SLW1');
+
+            let resolveGemini;
+            mockInteractionsCreate.mockImplementationOnce(() => new Promise(res => { resolveGemini = res; }));
+
+            startFinaleBonusGeneration(game);
+            const observedPhases = [];
+            const mockIo = {
+                to: vi.fn().mockReturnThis(),
+                emit: vi.fn((event, payload) => {
+                    if (event === 'game-state-update' && payload?.phase) {
+                        observedPhases.push(payload.phase);
+                    }
+                })
+            };
+
+            await finishMatchAndStartSpotlightOrResults(mockIo, game, { graceMs: 30 });
+
+            expect(observedPhases).toContain('finalizing_results');
+            expect(game.phase).toBe('finale_spotlight');
+            expect(game.finalePoster?.isFallbackArt).toBe(true);
+            expect(game.finalePoster?.imageUrl).toBe('/images/posters/movie_scifi.webp');
+            expect(game.finalePoster?.title).toBe('Turbo Granny');
+
+            // Unblock dangling mock cleanly
+            resolveGemini({ output_text: '{}' });
+            await game.finaleBonusPromise;
+        });
+
+        it('broadcasts finalizing_results then skips cleanly to results when Gemini and Cloudflare both fail during the grace wait', async () => {
+            process.env.CLOUDFLARE_ACCOUNT_ID = 'cf-acct';
+            process.env.CLOUDFLARE_API_TOKEN = 'cf-tok';
+            const game = createMatchGame('SLW2');
+
+            mockInteractionsCreate.mockImplementationOnce(async () => {
+                await new Promise(r => setTimeout(r, 20));
+                throw new Error('503 UNAVAILABLE');
+            });
+            vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('CF network fail')));
+
+            startFinaleBonusGeneration(game);
+            const observedPhases = [];
+            const mockIo = {
+                to: vi.fn().mockReturnThis(),
+                emit: vi.fn((event, payload) => {
+                    if (event === 'game-state-update' && payload?.phase) {
+                        observedPhases.push(payload.phase);
+                    }
+                })
+            };
+
+            await finishMatchAndStartSpotlightOrResults(mockIo, game, { graceMs: 250 });
+
+            expect(observedPhases).toContain('finalizing_results');
+            expect(game.phase).toBe('results');
+            expect(game.finalePoster).toBeUndefined();
+        });
     });
 });

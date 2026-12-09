@@ -18,13 +18,13 @@
     class="{cardClass} cut-sm bg-[#0a0914] border border-[#332e59] flex flex-col justify-between items-center text-center min-w-0"
     title={(item?.winners || []).map(w => w.name).join(', ')}
 >
-    <div class="flex items-center justify-center gap-1.5 mb-1 max-w-full whitespace-nowrap overflow-hidden">
+    <div class="flex items-center justify-center {visibleWinners.length > 1 ? 'gap-1' : 'gap-1.5'} mb-1 max-w-full whitespace-nowrap overflow-hidden">
         {#each visibleWinners as p (p.id)}
             <div class="flex items-center gap-1 min-w-0">
                 <div class="w-5 h-5 sm:w-6 sm:h-6 2xl:w-8 2xl:h-8 flex-shrink-0">
                     <PixelAvatar avatar={p.avatar} decorative={true} />
                 </div>
-                <span class="font-display text-xs sm:text-sm 2xl:text-base text-white truncate {visibleWinners.length > 1 ? 'max-w-[4.75rem] 2xl:max-w-[6.25rem]' : singleMaxWidthClass}">
+                <span class="font-display text-xs sm:text-sm 2xl:text-base text-white truncate {visibleWinners.length > 1 ? 'max-w-[6rem] 2xl:max-w-[7.5rem]' : singleMaxWidthClass}">
                     {p.name}
                 </span>
             </div>

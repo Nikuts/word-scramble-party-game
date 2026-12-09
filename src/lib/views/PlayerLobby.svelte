@@ -197,7 +197,7 @@
                                 <ArcadeIcon name="crown" className="w-3.5 h-3.5" />
                                 <span>{$t.youAreTheHost || 'You are the Host!'}</span>
                             </span>
-                            <span class="text-[11px] font-mono text-slate-400 font-bold">{connectedPlayerCount} / {MAX_PLAYERS} {$t.players || 'Players'}</span>
+                            <span class="text-[11px] font-mono text-slate-400 font-bold">{connectedPlayerCount} / {MAX_PLAYERS} {$t.playersGenitive || $t.players || 'Players'}</span>
                         </div>
 
                         <!-- 1. Color Theme -->

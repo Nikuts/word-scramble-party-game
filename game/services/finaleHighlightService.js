@@ -285,6 +285,17 @@ export function startFinaleBonusGeneration(game) {
 
     const promise = (async () => {
         try {
+            // Arm deterministic curated fallback poster while Gemini roast/posterMeta is in flight,
+            // so slow AI responses still enter Spotlight instead of dropping the Finale Poster.
+            if (wantPoster && highlight) {
+                game.commitPendingSpotlightFallback = () => {
+                    if (!isStillValid()) return;
+                    if (!game.finalePoster) {
+                        commitSmartWebpPoster(null);
+                    }
+                };
+            }
+
             const roastResult = roastSummary
                 ? await generateMatchRoast(roastSummary, { highlight })
                 : null;
@@ -315,6 +326,8 @@ export function startFinaleBonusGeneration(game) {
                             commitSmartWebpPoster(posterMeta);
                         }
                     };
+                } else {
+                    game.commitPendingSpotlightFallback = null;
                 }
 
                 const [cfSettled, ttsSettled] = await Promise.allSettled([

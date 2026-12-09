@@ -1,6 +1,6 @@
 <script>
   import { onMount } from 'svelte';
-  import { view, language, isLoading, isReconnecting, error, t, joinForm, initializeSocket, reconnectSocket, resetToMenu, gameState, tvMode } from './stores.js';
+  import { view, language, isLoading, isReconnecting, error, t, joinForm, initializeSocket, handleNetworkOnline, resetToMenu, gameState, tvMode } from './stores.js';
 
   // Import lightweight entry view components; heavy host/player/dev views are lazy-loaded on demand
   import Language from './lib/views/Language.svelte';
@@ -145,9 +145,7 @@
 
     const handleOnline = () => {
       console.log('Browser online event detected.');
-      if (get(error)?.fatal) {
-        reconnectSocket();
-      }
+      handleNetworkOnline();
     };
 
     if (typeof document !== 'undefined') {
@@ -211,11 +209,9 @@
 {:else}
     <main class="h-screen-safe max-h-screen-safe w-full overflow-hidden flex flex-col relative z-10" style="transform: translateZ(0);">
         {#if $isReconnecting}
-            <div class="fixed top-2 inset-x-0 flex justify-center z-50 pointer-events-none px-4">
-                <div class="cut-sm bg-amber-950/95 border-2 border-amber-400 text-amber-200 px-3.5 py-1 flex items-center gap-2 font-display text-xs tracking-wider uppercase shadow-lg">
-                    <ArcadeIcon name="rotate" className="w-3.5 h-3.5 animate-spin" />
-                    <span>{$t.reconnectingBanner || $t.reconnecting || 'Reconnecting...'}</span>
-                </div>
+            <div role="status" aria-live="polite" class="w-full flex-shrink-0 bg-amber-950/95 border-b-2 border-amber-400 text-amber-200 px-3 py-1.5 pt-[max(6px,env(safe-area-inset-top))] flex items-center justify-center gap-2 font-display text-xs tracking-wider uppercase z-50 shadow-lg">
+                <ArcadeIcon name="rotate" className="w-3.5 h-3.5 animate-spin flex-shrink-0" />
+                <span class="truncate">{$t.reconnectingBanner || $t.reconnecting || 'Reconnecting...'}</span>
             </div>
         {/if}
 

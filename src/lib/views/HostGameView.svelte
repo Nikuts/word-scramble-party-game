@@ -142,13 +142,14 @@
     $: isResultsPhase = $gamePhase === 'results';
     $: isSpotlightPhase = $gamePhase === 'finale_spotlight';
     $: isRevealPhase = $gamePhase === 'battle_result_reveal';
-    $: isLoadingPhase = $gamePhase === 'generating_round' || $gamePhase === 'preparing_battles';
+    $: isFinalizingResultsPhase = $gamePhase === 'finalizing_results';
+    $: isLoadingPhase = $gamePhase === 'generating_round' || $gamePhase === 'preparing_battles' || isFinalizingResultsPhase;
 </script>
 
 <div class="h-full max-h-full lg:h-screen-safe lg:max-h-screen-safe w-full flex flex-col justify-start lg:justify-between p-2 sm:p-3 2xl:p-5 max-w-[min(98vw,210vh)] mx-auto safe-top safe-bottom relative select-none font-sans host-game-container overflow-y-auto lg:overflow-hidden box-border gap-2 2xl:gap-3.5">
 
     {#if $activeTimeBoostNotice}
-        <div class="fixed top-16 inset-x-0 flex justify-center z-50 pointer-events-none px-4">
+        <div class="fixed bottom-5 inset-x-0 flex justify-center z-50 pointer-events-none px-4">
             <div class="cut-sm animate-bounce bg-amber-400 text-black px-4 py-1.5 font-display border-2 border-white flex items-center gap-2 text-sm sm:text-base shadow-lg">
                 <ArcadeIcon name="clock" className="w-4 h-4" />
                 <span>{$t.timeBoostUsed.replace('{name}', $activeTimeBoostNotice.playerName)}</span>
@@ -157,7 +158,7 @@
     {/if}
 
     {#if $activeAllVotesInNotice && $gamePhase === 'battle_voting'}
-        <div class="fixed top-20 inset-x-0 flex justify-center z-50 pointer-events-none px-4">
+        <div class="fixed bottom-5 inset-x-0 flex justify-center z-50 pointer-events-none px-4">
             <div class="cut-sm animate-bounce bg-emerald-400 text-black px-5 py-2 font-display tracking-wider border-2 border-white flex items-center gap-2 text-sm sm:text-base shadow-lg">
                 <ArcadeIcon name="vote" className="w-4 h-4" />
                 <span>{($t.allVotesIn || 'ALL VOTES IN!').replace(/^🗳️\s*/, '')}</span>
@@ -189,8 +190,8 @@
                 </HexBadge>
             {:else if isLoadingPhase}
                 <HexBadge borderClass="text-cyan-400/90" className="px-5 sm:px-7 2xl:px-8 py-1.5 sm:py-2 text-cyan-300 font-display text-base sm:text-xl 2xl:text-2xl leading-none">
-                    <ArcadeIcon name="sparkles" className="w-4 h-4 sm:w-5 sm:h-5 2xl:w-6 2xl:h-6" />
-                    <span>{$t.aiLabel || 'AI'}</span>
+                    <ArcadeIcon name={isFinalizingResultsPhase ? 'clock' : 'sparkles'} className="w-4 h-4 sm:w-5 sm:h-5 2xl:w-6 2xl:h-6" />
+                    <span>{isFinalizingResultsPhase ? '...' : ($t.aiLabel || 'AI')}</span>
                 </HexBadge>
             {:else}
                 <SevenSegmentDisplay
@@ -227,7 +228,12 @@
         </div>
     {/if}
 
-    {#if isLoadingPhase}
+    {#if isFinalizingResultsPhase}
+        <main class="flex-1 flex flex-col items-center justify-center my-auto min-h-0 w-full">
+            <LoadingSpinner message={$t.finalizingResults || $t.pleaseWait} activeStep={0} />
+        </main>
+
+    {:else if isLoadingPhase}
         <main class="flex-1 flex flex-col items-center justify-center my-auto min-h-0 w-full">
             <LoadingSpinner
                 message={loadingMessage}
